@@ -45,7 +45,9 @@ jobs:
         run: bash scripts/build-android.sh
 
       - name: Copy binary to assets
-        run: cp bettercap_android_arm64 android-app/app/src/main/assets/
+        run: |
+          mkdir -p android-app/app/src/main/assets
+          cp bettercap_android_arm64 android-app/app/src/main/assets/
 
       - name: Build APK
         run: cd android-app && gradle assembleDebug --no-daemon
