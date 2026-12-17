@@ -1,6 +1,7 @@
 package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.webkit.WebView
@@ -47,9 +48,21 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun pickBinaryAsset(): String {
+        val abis = Build.SUPPORTED_ABIS
+        for (abi in abis) {
+            when {
+                abi.startsWith("arm64") -> return "bettercap_android_arm64"
+                abi.startsWith("x86_64") -> return "bettercap_android_x86_64"
+            }
+        }
+        throw RuntimeException("ABI nao suportada: ${abis.joinToString()}")
+    }
+
     private fun startBettercap() {
-        val cacheBin = File(cacheDir, "bettercap_android_arm64")
-        assets.open("bettercap_android_arm64").use { inp ->
+        val assetName = pickBinaryAsset()
+        val cacheBin = File(cacheDir, assetName)
+        assets.open(assetName).use { inp ->
             cacheBin.outputStream().use { out -> inp.copyTo(out) }
         }
         cacheBin.setExecutable(true, false)
@@ -70,10 +83,10 @@ class MainActivity : AppCompatActivity() {
 
         val output = proc.inputStream.bufferedReader().readText()
         val exit = proc.waitFor()
-        Log.i(TAG, "su exit=$exit output=$output")
+        Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
 
         if (exit != 0 || !output.contains("started")) {
-            throw RuntimeException("su falhou (exit=$exit). Verifique se o Magisk concedeu root. Output: $output")
+            throw RuntimeException("su falhou (exit=$exit). Verifique o Magisk. Output: $output")
         }
     }
 
