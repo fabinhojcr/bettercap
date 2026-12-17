@@ -4,7 +4,7 @@
 _example/config.js
 pcaps
 build
-bettercap
+/bettercap
 bettercap.history
 *.snap
 *.snap.xdelta3

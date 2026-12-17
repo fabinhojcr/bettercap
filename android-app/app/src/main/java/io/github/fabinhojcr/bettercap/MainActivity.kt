@@ -1,0 +1,91 @@
+package io.github.fabinhojcr.bettercap
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.util.Log
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import java.io.File
+import java.net.Socket
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private val PORT = 8081
+    private val TAG = "Bettercap"
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mediaPlaybackRequiresUserGesture = false
+        }
+        setContentView(webView)
+
+        Toast.makeText(this, "Solicitando root e iniciando bettercap...", Toast.LENGTH_SHORT).show()
+
+        Thread {
+            try {
+                startBettercap()
+                if (!waitForPort(PORT, 20000)) {
+                    throw RuntimeException("bettercap nao respondeu na porta $PORT em 20s")
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Startup error", t)
+                runOnUiThread {
+                    Toast.makeText(this, "Erro: ${t.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            runOnUiThread { webView.loadUrl("http://127.0.0.1:$PORT/") }
+        }.start()
+    }
+
+    private fun startBettercap() {
+        val cacheBin = File(cacheDir, "bettercap_android_arm64")
+        assets.open("bettercap_android_arm64").use { inp ->
+            cacheBin.outputStream().use { out -> inp.copyTo(out) }
+        }
+        cacheBin.setExecutable(true, false)
+
+        val tmpPath = "/data/local/tmp/bettercap"
+        val evalCmd = "set api.rest.port $PORT; api.rest on"
+        val cmd = """
+            cp ${cacheBin.absolutePath} $tmpPath &&
+            chmod 700 $tmpPath &&
+            cd /data/local/tmp &&
+            ( $tmpPath -no-history -eval "$evalCmd" > /data/local/tmp/bettercap.log 2>&1 & ) &&
+            echo started
+        """.trimIndent()
+
+        val proc = ProcessBuilder("su", "-c", cmd)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = proc.inputStream.bufferedReader().readText()
+        val exit = proc.waitFor()
+        Log.i(TAG, "su exit=$exit output=$output")
+
+        if (exit != 0 || !output.contains("started")) {
+            throw RuntimeException("su falhou (exit=$exit). Verifique se o Magisk concedeu root. Output: $output")
+        }
+    }
+
+    private fun waitForPort(port: Int, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                Socket("127.0.0.1", port).use { return true }
+            } catch (_: Exception) {
+                Thread.sleep(250)
+            }
+        }
+        return false
+    }
+}
