@@ -35,8 +35,8 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 startBettercap()
-                if (!waitForPort(PORT, 20000)) {
-                    throw RuntimeException("bettercap nao respondeu na porta $PORT em 20s")
+                if (!waitForPort(PORT, 25000)) {
+                    throw RuntimeException("bettercap nao respondeu na porta $PORT em 25s")
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Startup error", t)
@@ -67,12 +67,15 @@ class MainActivity : AppCompatActivity() {
         cacheBin.setExecutable(true, false)
 
         val tmpPath = "/data/local/tmp/bettercap"
-        val evalCmd = "set api.rest.port $PORT; api.rest on"
+        val gateway = "192.168.1.1"
+        val evalCmd = "set net.gateway $gateway; set api.rest.port $PORT; api.rest on"
         val cmd = """
+            pkill -x bettercap 2>/dev/null;
+            sleep 1;
             cp ${cacheBin.absolutePath} $tmpPath &&
             chmod 700 $tmpPath &&
             cd /data/local/tmp &&
-            ( $tmpPath -no-history -eval "$evalCmd" > /data/local/tmp/bettercap.log 2>&1 & ) &&
+            ( $tmpPath -no-history -gateway-override $gateway -eval "$evalCmd" < /dev/null > /data/local/tmp/bettercap.log 2>&1 & ) &&
             echo started
         """.trimIndent()
 
@@ -85,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
 
         if (exit != 0 || !output.contains("started")) {
-            throw RuntimeException("su falhou (exit=$exit). Verifique o Magisk. Output: $output")
+            throw RuntimeException("su falhou (exit=$exit). Output: $output")
         }
     }
 
