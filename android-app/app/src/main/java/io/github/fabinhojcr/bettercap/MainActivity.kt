@@ -49,14 +49,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pickBinaryAsset(): String {
-        val abis = Build.SUPPORTED_ABIS
-        for (abi in abis) {
+        for (abi in Build.SUPPORTED_ABIS) {
             when {
                 abi.startsWith("arm64") -> return "bettercap_android_arm64"
                 abi.startsWith("x86_64") -> return "bettercap_android_x86_64"
             }
         }
-        throw RuntimeException("ABI nao suportada: ${abis.joinToString()}")
+        throw RuntimeException("ABI nao suportada: " + Build.SUPPORTED_ABIS.joinToString())
     }
 
     private fun startBettercap() {
