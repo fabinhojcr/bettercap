@@ -21,6 +21,8 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Install NDK and platform
         run: |
           yes | sdkmanager --licenses > /dev/null
