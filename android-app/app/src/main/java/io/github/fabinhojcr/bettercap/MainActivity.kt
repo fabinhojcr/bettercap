@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
             cp ${cacheBin.absolutePath} $tmpPath &&
             chmod 700 $tmpPath &&
             cd /data/local/tmp &&
-            ( tail -f /dev/null | $tmpPath -no-history -gateway-override $gateway -eval "$evalCmd" > /data/local/tmp/bettercap.log 2>&1 & ) &&
+            ( tail -f /dev/null | $tmpPath -no-history -gateway-override $gateway -autostart api.rest -eval "$evalCmd" > /data/local/tmp/bettercap.log 2>&1 & ) &&
             echo started
         """.trimIndent()
 
