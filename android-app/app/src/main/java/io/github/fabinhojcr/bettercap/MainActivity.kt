@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.webkit.HttpAuthHandler
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
@@ -13,7 +15,8 @@ import java.net.Socket
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private val PORT = 8081
+    private val API_PORT = 8081
+    private val UI_PORT = 8080
     private val TAG = "Bettercap"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -27,6 +30,16 @@ class MainActivity : AppCompatActivity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mediaPlaybackRequiresUserGesture = false
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedHttpAuthRequest(
+                    view: WebView?,
+                    handler: HttpAuthHandler?,
+                    host: String?,
+                    realm: String?
+                ) {
+                    handler?.proceed("user", "pass")
+                }
+            }
         }
         setContentView(webView)
 
@@ -35,8 +48,11 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 startBettercap()
-                if (!waitForPort(PORT, 25000)) {
-                    throw RuntimeException("bettercap nao respondeu na porta $PORT em 25s")
+                if (!waitForPort(API_PORT, 25000)) {
+                    throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
+                }
+                if (!waitForPort(UI_PORT, 10000)) {
+                    Log.w(TAG, "ui nao respondeu na porta $UI_PORT, usando api.rest como fallback")
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Startup error", t)
@@ -44,7 +60,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Erro: ${t.message}", Toast.LENGTH_LONG).show()
                 }
             }
-            runOnUiThread { webView.loadUrl("http://127.0.0.1:$PORT/") }
+            runOnUiThread { webView.loadUrl("http://127.0.0.1:$UI_PORT/") }
         }.start()
     }
 
@@ -68,7 +84,7 @@ class MainActivity : AppCompatActivity() {
 
         val tmpPath = "/data/local/tmp/bettercap"
         val gateway = "192.168.1.1"
-        val evalCmd = "set net.gateway $gateway; set api.rest.port $PORT; api.rest on"
+        val evalCmd = "set net.gateway $gateway; set api.rest.port $API_PORT; set ui.port $UI_PORT; ui on; api.rest on"
         val cmd = """
             pkill -x bettercap 2>/dev/null;
             sleep 1;
