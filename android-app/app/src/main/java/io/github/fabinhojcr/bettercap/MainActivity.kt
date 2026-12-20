@@ -30,7 +30,17 @@ class MainActivity : AppCompatActivity() {
             settings.allowFileAccessFromFileURLs = true
             settings.allowUniversalAccessFromFileURLs = true
             settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = WebViewClient()
+            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null) // <-- DESATIVA HARDWARE ACCEL
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    Log.i(TAG, "Página carregada: $url")
+                }
+                override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
+                    super.onReceivedError(view, errorCode, description, failingUrl)
+                    Log.e(TAG, "Erro no WebView: $errorCode - $description (URL: $failingUrl)")
+                }
+            }
         }
         setContentView(webView)
 
