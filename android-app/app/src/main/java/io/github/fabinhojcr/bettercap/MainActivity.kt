@@ -117,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             try {
-                Socket("127.0.0.1", port).use { return true }
+                Socket("192.168.1.40", port).use { return true }
             } catch (_: Exception) {
                 Thread.sleep(250)
             }
