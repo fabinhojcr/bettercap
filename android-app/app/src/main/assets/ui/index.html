@@ -1,64 +1,15 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bettercap UI</title>
-<style>
-  body { background:#111; color:#eee; font-family:monospace; padding:12px; }
-  h1 { font-size:1.2em; color:#0f0; }
-  button { background:#333; color:#0f0; border:1px solid #0f0; padding:8px 12px; margin:4px; border-radius:4px; }
-  input { background:#222; color:#eee; border:1px solid #555; padding:8px; width:70%; }
-  #output { margin-top:12px; white-space:pre-wrap; font-size:0.9em; border-top:1px solid #333; padding-top:8px; }
-</style>
-</head>
+  <meta charset="utf-8">
+  <title>bettercap</title>
+  <base href="/">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+
+<link rel="stylesheet" href="styles.41e9598aec273bed9e59.css"></head>
 <body>
-<h1>Bettercap UI (minimal)</h1>
-<div>
-  <button onclick="send('net.probe on')">net.probe on</button>
-  <button onclick="send('net.probe off')">net.probe off</button>
-  <button onclick="send('net.sniff on')">net.sniff on</button>
-  <button onclick="send('net.sniff off')">net.sniff off</button>
-  <button onclick="send('arp.spoof on')">arp.spoof on</button>
-  <button onclick="send('arp.spoof off')">arp.spoof off</button>
-  <button onclick="send('events.show 20')">events.show 20</button>
-</div>
-<div style="margin-top:8px;">
-  <input id="cmd" placeholder="command..." />
-  <button onclick="send(document.getElementById('cmd').value)">Send</button>
-</div>
-<div id="output"></div>
-<script>
-const API = 'http://127.0.0.1:8081/api/session';
-const AUTH = 'Basic ' + btoa('user:pass');
-
-async function send(cmd) {
-  if (!cmd) return;
-  try {
-    const res = await fetch(API, {
-      method: 'POST',
-      headers: { 'Authorization': AUTH, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cmd: cmd })
-    });
-    const text = await res.text();
-    document.getElementById('output').textContent += '> ' + cmd + '\n' + text + '\n';
-  } catch (e) {
-    document.getElementById('output').textContent += '> ' + cmd + '\nERROR: ' + e + '\n';
-  }
-}
-
-async function poll() {
-  try {
-    const res = await fetch(API, { headers: { 'Authorization': AUTH } });
-    const data = await res.json();
-    document.getElementById('output').textContent =
-      'Hosts: ' + JSON.stringify(data.lan?.hosts || []) + '\n' +
-      'Modules running: ' + (data.modules || []).filter(m => m.running).map(m => m.name).join(', ') + '\n';
-  } catch (e) {
-    document.getElementById('output').textContent = 'Polling error: ' + e + '\n';
-  }
-}
-setInterval(poll, 3000);
-</script>
-</body>
+  <ui-root></ui-root>
+<script type="text/javascript" src="runtime.26209474bfa8dc87a77c.js"></script><script type="text/javascript" src="polyfills.681b44b3f292a3819611.js"></script><script type="text/javascript" src="scripts.dc64c8425a294a35d42e.js"></script><script type="text/javascript" src="main.f169c2ef1d6de130944c.js"></script></body>
 </html>
