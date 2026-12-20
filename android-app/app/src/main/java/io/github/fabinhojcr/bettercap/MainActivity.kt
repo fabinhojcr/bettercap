@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
         cacheBin.setExecutable(true, false)
 
         val gateway = "192.168.1.1"
-        val cmd = "pkill -9 -f '/data/local/tmp/bettercap' 2>/dev/null || true; " +
+        val cmd = "pkill -9 -x bettercap 2>/dev/null || true; " +
                 "sleep 2; " +
                 "rm -f /data/local/tmp/bettercap 2>/dev/null || true; " +
                 "cp ${cacheBin.absolutePath} /data/local/tmp/bettercap && " +
