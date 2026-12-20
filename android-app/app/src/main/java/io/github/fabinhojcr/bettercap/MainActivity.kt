@@ -44,7 +44,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    Log.i(TAG, "Pagina carregada: $url")
+                    Log.i(TAG, "Pagina carregada: " + url)
                 }
                 override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
                     super.onReceivedError(view, errorCode, description, failingUrl)
@@ -91,17 +91,13 @@ class MainActivity : AppCompatActivity() {
         cacheBin.setExecutable(true, false)
 
         val gateway = "192.168.1.1"
-        // 1) mata qualquer bettercap antigo (pkill -f casa pelo caminho)
-        // 2) rm libera o inode (mesmo se o antigo estiver em D-state, o arquivo no disco fica livre)
-        // 3) cp copia o novo binario
-        // 4) inicia com -autostart api.rest (sem "api.rest on" no eval -> nao duplica)
         val cmd = "pkill -9 -f '/data/local/tmp/bettercap' 2>/dev/null || true; " +
                 "sleep 2; " +
                 "rm -f /data/local/tmp/bettercap 2>/dev/null || true; " +
                 "cp ${cacheBin.absolutePath} /data/local/tmp/bettercap && " +
                 "chmod 700 /data/local/tmp/bettercap && " +
                 "cd /data/local/tmp && " +
-                "( tail -f /dev/null | /data/local/tmp/bettercap -no-history -gateway-override $gateway -autostart api.rest -eval "set api.rest.port $API_PORT" > /data/local/tmp/bettercap.log 2>&1 & ) && " +
+                "( tail -f /dev/null | /data/local/tmp/bettercap -no-history -gateway-override $gateway -autostart api.rest -eval \"set api.rest.port $API_PORT\" > /data/local/tmp/bettercap.log 2>&1 & ) && " +
                 "echo started"
 
         val proc = ProcessBuilder("su", "-c", cmd)
