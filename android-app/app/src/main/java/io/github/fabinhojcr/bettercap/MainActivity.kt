@@ -9,6 +9,8 @@ import android.webkit.HttpAuthHandler
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
+import fi.iki.elonen.NanoHTTPD
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.Socket
 
@@ -18,6 +20,7 @@ class MainActivity : AppCompatActivity() {
     private val API_PORT = 8081
     private val UI_PORT = 8088
     private val TAG = "Bettercap"
+    private var previewServer: AssetServer? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,22 +63,30 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(webView)
 
-        // Mostra a tela de abertura imediatamente
         webView.loadDataWithBaseURL(null, buildSplashHtml(), "text/html", "UTF-8", null)
 
         Thread {
             try {
                 updateSplashStatus("Iniciando motor Bettercap...")
-                startBettercap()
+                val startedWithRoot = startBettercap()
 
-                updateSplashStatus("Aguardando API REST (porta $API_PORT)...")
-                if (!waitForPort(API_PORT, 25000)) {
-                    throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
-                }
+                if (startedWithRoot) {
+                    updateSplashStatus("Aguardando API REST (porta $API_PORT)...")
+                    if (!waitForPort(API_PORT, 25000)) {
+                        throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
+                    }
 
-                updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
-                if (!waitForPort(UI_PORT, 15000)) {
-                    throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
+                    updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
+                    if (!waitForPort(UI_PORT, 15000)) {
+                        throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
+                    }
+                } else {
+                    // Modo visualizacao: sem root, serve a UI localmente
+                    updateSplashStatus("Modo visualizacao (sem root): carregando interface...")
+                    startPreviewServer()
+                    if (!waitForPort(UI_PORT, 8000)) {
+                        throw RuntimeException("servidor local de preview nao respondeu na porta $UI_PORT")
+                    }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Startup error", t)
@@ -86,6 +97,63 @@ class MainActivity : AppCompatActivity() {
                 webView.loadUrl("http://127.0.0.1:$UI_PORT/")
             }
         }.start()
+    }
+
+    private inner class AssetServer(port: Int) : NanoHTTPD(port) {
+        override fun serve(session: IHTTPSession): Response {
+            var path = session.uri
+            if (path == "/" || path.isEmpty()) path = "/index.html"
+            val clean = path.removePrefix("/")
+            val mime = when {
+                clean.endsWith(".html") -> "text/html"
+                clean.endsWith(".js") -> "application/javascript"
+                clean.endsWith(".css") -> "text/css"
+                clean.endsWith(".png") -> "image/png"
+                clean.endsWith(".jpg") || clean.endsWith(".jpeg") -> "image/jpeg"
+                clean.endsWith(".svg") -> "image/svg+xml"
+                clean.endsWith(".json") -> "application/json"
+                clean.endsWith(".ico") -> "image/x-icon"
+                clean.endsWith(".woff") -> "font/woff"
+                clean.endsWith(".woff2") -> "font/woff2"
+                clean.endsWith(".ttf") -> "font/ttf"
+                clean.endsWith(".map") -> "application/json"
+                else -> "application/octet-stream"
+            }
+
+            return try {
+                val bytes = assets.open("ui/$clean").use { it.readBytes() }
+                newFixedLengthResponse(
+                    Response.Status.OK,
+                    mime,
+                    ByteArrayInputStream(bytes),
+                    bytes.size.toLong()
+                )
+            } catch (_: Throwable) {
+                // Fallback para SPA routing
+                try {
+                    val bytes = assets.open("ui/index.html").use { it.readBytes() }
+                    newFixedLengthResponse(
+                        Response.Status.OK,
+                        "text/html",
+                        ByteArrayInputStream(bytes),
+                        bytes.size.toLong()
+                    )
+                } catch (e: Throwable) {
+                    newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
+                }
+            }
+        }
+    }
+
+    private fun startPreviewServer() {
+        try {
+            previewServer?.stop()
+            previewServer = AssetServer(UI_PORT).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
+            Log.i(TAG, "Servidor de preview iniciado na porta $UI_PORT")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Erro ao iniciar servidor de preview", t)
+            throw t
+        }
     }
 
     private fun updateSplashStatus(text: String) {
@@ -118,7 +186,6 @@ class MainActivity : AppCompatActivity() {
                 logoDataUri = "data:image/png;base64,$b64"
             }
         } catch (_: Throwable) {
-            // Se o logo nao existir, a tela abre mesmo assim sem imagem
         }
 
         val imgTag = if (logoDataUri.isNotEmpty()) {
@@ -175,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         throw RuntimeException("ABI nao suportada: " + Build.SUPPORTED_ABIS.joinToString())
     }
 
-    private fun startBettercap() {
+    private fun startBettercap(): Boolean {
         val assetName = pickBinaryAsset()
         val cacheBin = File(cacheDir, assetName)
         assets.open(assetName).use { inp ->
@@ -214,16 +281,24 @@ class MainActivity : AppCompatActivity() {
                 "setsid sh -c 'nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -caplet /data/local/tmp/bettercap-ui.cap > /data/local/tmp/bettercap.log 2>&1 < /dev/null &' > /dev/null 2>&1 < /dev/null & " +
                 "echo started"
 
-        val proc = ProcessBuilder("su", "-i", "-c", cmd)
-            .redirectErrorStream(true)
-            .start()
+        return try {
+            val proc = ProcessBuilder("su", "-i", "-c", cmd)
+                .redirectErrorStream(true)
+                .start()
 
-        val output = proc.inputStream.bufferedReader().readText()
-        val exit = proc.waitFor()
-        Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
+            val output = proc.inputStream.bufferedReader().readText()
+            val exit = proc.waitFor()
+            Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
 
-        if (exit != 0 || !output.contains("started")) {
-            throw RuntimeException("su falhou (exit=$exit). Output: $output")
+            if (exit == 0 && output.contains("started")) {
+                true
+            } else {
+                Log.w(TAG, "Root indisponivel ou su falhou (exit=$exit). Ativando modo visualizacao.")
+                false
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "su nao encontrado ou falhou. Ativando modo visualizacao: ${t.message}")
+            false
         }
     }
 
