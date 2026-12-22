@@ -3,11 +3,11 @@ package io.github.fabinhojcr.bettercap
 import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.util.Log
 import android.webkit.HttpAuthHandler
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.net.Socket
@@ -60,27 +60,94 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(webView)
 
-        Toast.makeText(this, "Iniciando bettercap + Hydra...", Toast.LENGTH_SHORT).show()
+        // Mostra a tela de abertura imediatamente
+        webView.loadDataWithBaseURL(null, buildSplashHtml(), "text/html", "UTF-8", null)
 
         Thread {
             try {
+                updateSplashStatus("Iniciando motor Bettercap...")
                 startBettercap()
+
+                updateSplashStatus("Aguardando API REST (porta $API_PORT)...")
                 if (!waitForPort(API_PORT, 25000)) {
                     throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
                 }
+
+                updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
                 if (!waitForPort(UI_PORT, 15000)) {
                     throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Startup error", t)
-                runOnUiThread {
-                    Toast.makeText(this, "Erro: ${t.message}", Toast.LENGTH_LONG).show()
-                }
+                updateSplashError(t.message ?: "Erro desconhecido")
             }
+
             runOnUiThread {
                 webView.loadUrl("http://127.0.0.1:$UI_PORT/")
             }
         }.start()
+    }
+
+    private fun updateSplashStatus(text: String) {
+        runOnUiThread {
+            val escaped = text.replace("'", "\\'")
+            webView.evaluateJavascript(
+                "var el=document.getElementById('status'); if(el) el.innerText='$escaped';",
+                null
+            )
+        }
+    }
+
+    private fun updateSplashError(text: String) {
+        runOnUiThread {
+            val escaped = text.replace("'", "\\'")
+            webView.evaluateJavascript(
+                "var sp=document.getElementById('spinner'); if(sp) sp.style.display='none';" +
+                "var el=document.getElementById('status'); if(el){ el.innerText='Erro: $escaped'; el.style.color='#ff6b6b'; }",
+                null
+            )
+        }
+    }
+
+    private fun buildSplashHtml(): String {
+        var logoDataUri = ""
+        try {
+            assets.open("ui/assets/images/logo.png").use { inp ->
+                val bytes = inp.readBytes()
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                logoDataUri = "data:image/png;base64,$b64"
+            }
+        } catch (_: Throwable) {
+            // Se o logo nao existir, a tela abre mesmo assim sem imagem
+        }
+
+        val imgTag = if (logoDataUri.isNotEmpty()) {
+            "<img class='logo' src='$logoDataUri' alt='Bettercap' />"
+        } else {
+            ""
+        }
+
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'>" +
+                "<meta name='viewport' content='width=device-width, initial-scale=1'>" +
+                "<style>" +
+                "html,body{margin:0;padding:0;height:100%;background:#111315;color:#e8eaed;" +
+                "font-family:monospace,sans-serif;display:flex;align-items:center;justify-content:center;}" +
+                ".wrap{text-align:center;padding:24px;max-width:85%;}" +
+                ".logo{width:120px;height:120px;object-fit:contain;margin-bottom:16px;}" +
+                "h1{font-size:1.4rem;color:#00d492;margin:0 0 6px 0;letter-spacing:1px;}" +
+                ".credit{font-size:0.95rem;color:#9aa0a6;margin-bottom:22px;}" +
+                ".spinner{width:32px;height:32px;border:3px solid #2a2e33;border-top-color:#00d492;" +
+                "border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px auto;}" +
+                "@keyframes spin{to{transform:rotate(360deg);}}" +
+                "#status{font-size:0.9rem;color:#bdc1c6;}" +
+                "</style></head><body>" +
+                "<div class='wrap'>" +
+                imgTag +
+                "<h1>Bettercap</h1>" +
+                "<div class='credit'>Port Android por Fabinhojcr</div>" +
+                "<div id='spinner' class='spinner'></div>" +
+                "<div id='status'>Preparando ambiente...</div>" +
+                "</div></body></html>"
     }
 
     private fun copyAssetDir(assetPath: String, destDir: File) {
@@ -116,12 +183,10 @@ class MainActivity : AppCompatActivity() {
         }
         cacheBin.setExecutable(true, false)
 
-        // Extrai a Hydra (assets/ui) para cacheDir/ui
         val cacheUi = File(cacheDir, "ui")
         cacheUi.deleteRecursively()
         copyAssetDir("ui", cacheUi)
 
-        // Cria o caplet local apontando para a UI extraida
         val caplet = File(cacheDir, "bettercap-ui.cap")
         caplet.writeText(
             "set api.rest.address 127.0.0.1\n" +
