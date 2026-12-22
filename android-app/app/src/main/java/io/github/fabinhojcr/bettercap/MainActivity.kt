@@ -16,6 +16,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private val API_PORT = 8081
+    private val UI_PORT = 8088
     private val TAG = "Bettercap"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -26,13 +27,11 @@ class MainActivity : AppCompatActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
-            settings.allowFileAccess = true
-            settings.allowContentAccess = true
-            settings.allowFileAccessFromFileURLs = true
-            settings.allowUniversalAccessFromFileURLs = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.mediaPlaybackRequiresUserGesture = false
-            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+
             webViewClient = object : WebViewClient() {
                 override fun onReceivedHttpAuthRequest(
                     view: WebView?,
@@ -42,11 +41,18 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     handler?.proceed("user", "pass")
                 }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     Log.i(TAG, "Pagina carregada: " + url)
                 }
-                override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    errorCode: Int,
+                    description: String?,
+                    failingUrl: String?
+                ) {
                     super.onReceivedError(view, errorCode, description, failingUrl)
                     Log.e(TAG, "Erro no WebView: $errorCode - $description (URL: $failingUrl)")
                 }
@@ -54,7 +60,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(webView)
 
-        Toast.makeText(this, "Iniciando bettercap...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Iniciando bettercap + Hydra...", Toast.LENGTH_SHORT).show()
 
         Thread {
             try {
@@ -62,14 +68,34 @@ class MainActivity : AppCompatActivity() {
                 if (!waitForPort(API_PORT, 25000)) {
                     throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
                 }
+                if (!waitForPort(UI_PORT, 15000)) {
+                    throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "Startup error", t)
                 runOnUiThread {
                     Toast.makeText(this, "Erro: ${t.message}", Toast.LENGTH_LONG).show()
                 }
             }
-            runOnUiThread { webView.loadUrl("file:///android_asset/ui/index.html") }
+            runOnUiThread {
+                webView.loadUrl("http://127.0.0.1:$UI_PORT/")
+            }
         }.start()
+    }
+
+    private fun copyAssetDir(assetPath: String, destDir: File) {
+        val children = assets.list(assetPath) ?: return
+        if (children.isEmpty()) {
+            destDir.parentFile?.mkdirs()
+            assets.open(assetPath).use { inp ->
+                destDir.outputStream().use { out -> inp.copyTo(out) }
+            }
+        } else {
+            destDir.mkdirs()
+            for (child in children) {
+                copyAssetDir("$assetPath/$child", File(destDir, child))
+            }
+        }
     }
 
     private fun pickBinaryAsset(): String {
@@ -90,14 +116,37 @@ class MainActivity : AppCompatActivity() {
         }
         cacheBin.setExecutable(true, false)
 
+        // Extrai a Hydra (assets/ui) para cacheDir/ui
+        val cacheUi = File(cacheDir, "ui")
+        cacheUi.deleteRecursively()
+        copyAssetDir("ui", cacheUi)
+
+        // Cria o caplet local apontando para a UI extraida
+        val caplet = File(cacheDir, "bettercap-ui.cap")
+        caplet.writeText(
+            "set api.rest.address 127.0.0.1\n" +
+            "set api.rest.port $API_PORT\n" +
+            "set api.rest.username user\n" +
+            "set api.rest.password pass\n" +
+            "set http.server.address 127.0.0.1\n" +
+            "set http.server.port $UI_PORT\n" +
+            "set http.server.path /data/local/tmp/ui\n" +
+            "api.rest on\n" +
+            "http.server on\n"
+        )
+
         val gateway = "192.168.1.1"
         val cmd = "pkill -9 -x bettercap 2>/dev/null || true; " +
                 "sleep 2; " +
                 "rm -f /data/local/tmp/bettercap 2>/dev/null || true; " +
+                "rm -rf /data/local/tmp/ui 2>/dev/null || true; " +
                 "cp ${cacheBin.absolutePath} /data/local/tmp/bettercap && " +
                 "chmod 700 /data/local/tmp/bettercap && " +
+                "cp -r ${cacheUi.absolutePath} /data/local/tmp/ui && " +
+                "chmod -R 755 /data/local/tmp/ui && " +
+                "cp ${caplet.absolutePath} /data/local/tmp/bettercap-ui.cap && " +
                 "cd /data/local/tmp && " +
-                "setsid sh -c 'nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -autostart api.rest -eval \"set api.rest.port $API_PORT\" > /data/local/tmp/bettercap.log 2>&1 < /dev/null &' > /dev/null 2>&1 < /dev/null & " +
+                "setsid sh -c 'nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -caplet /data/local/tmp/bettercap-ui.cap > /data/local/tmp/bettercap.log 2>&1 < /dev/null &' > /dev/null 2>&1 < /dev/null & " +
                 "echo started"
 
         val proc = ProcessBuilder("su", "-i", "-c", cmd)
