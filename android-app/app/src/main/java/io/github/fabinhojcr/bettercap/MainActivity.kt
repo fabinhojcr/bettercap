@@ -97,10 +97,10 @@ class MainActivity : AppCompatActivity() {
                 "cp ${cacheBin.absolutePath} /data/local/tmp/bettercap && " +
                 "chmod 700 /data/local/tmp/bettercap && " +
                 "cd /data/local/tmp && " +
-                "nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -autostart api.rest -eval \"set api.rest.port $API_PORT\" > /data/local/tmp/bettercap.log 2>&1 < /dev/null & " +
+                "setsid sh -c 'nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -autostart api.rest -eval \"set api.rest.port $API_PORT\" > /data/local/tmp/bettercap.log 2>&1 < /dev/null &' > /dev/null 2>&1 < /dev/null & " +
                 "echo started"
 
-        val proc = ProcessBuilder("su", "-c", cmd)
+        val proc = ProcessBuilder("su", "-i", "-c", cmd)
             .redirectErrorStream(true)
             .start()
 
