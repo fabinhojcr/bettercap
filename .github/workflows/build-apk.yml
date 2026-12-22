@@ -51,24 +51,24 @@ jobs:
           cp bettercap_android_x86_64 android-app/app/src/main/assets/
 
       - name: Build APK
-        run: cd android-app && gradle assembleDebug --no-daemon
+        run: cd android-app && gradle assembleRelease --no-daemon
 
       - name: Prepare output
         run: |
           mkdir -p out
-          cp android-app/app/build/outputs/apk/debug/app-debug.apk out/bettercap-android-arm64-debug.apk
+          cp android-app/app/build/outputs/apk/release/app-release.apk out/bettercap-android-arm64-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: bettercap-android-arm64
-          path: out/bettercap-android-arm64-debug.apk
+          path: out/bettercap-android-arm64-release.apk
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: "Build #${{ github.run_number }}"
-          files: out/bettercap-android-arm64-debug.apk
+          files: out/bettercap-android-arm64-release.apk
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
