@@ -15,7 +15,7 @@ jobs:
 
       - name: Compute version
         run: |
-          NAME=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
+          NAME=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')
           [ -z "$NAME" ] && NAME="2.43.0-android"
           echo "VERSION_NAME=$NAME" >> $GITHUB_ENV
           echo "VERSION_CODE=${{ github.run_number }}" >> $GITHUB_ENV
