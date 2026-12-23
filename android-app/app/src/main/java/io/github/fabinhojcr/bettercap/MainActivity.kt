@@ -125,11 +125,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopBettercap() {
+        val cmd = "pkill bettercap 2>&1 || killall bettercap 2>&1 || true"
         try {
-            ProcessBuilder("su", "-c", "pkill -9 -x bettercap 2>/dev/null || true")
+            val proc = ProcessBuilder("su", "-c", cmd)
                 .redirectErrorStream(true)
                 .start()
-            Log.i(TAG, "pkill enviado para bettercap")
+            val out = proc.inputStream.bufferedReader().readText()
+            proc.waitFor()
+            Log.i(TAG, "stopBettercap output: $out")
         } catch (t: Throwable) {
             Log.w(TAG, "Falha ao encerrar bettercap: ${t.message}")
         }
