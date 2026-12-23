@@ -194,6 +194,9 @@ func (mod *Sniffer) Start() error {
 		if mod.Ctx.OutputWriter != nil {
 			defer mod.Ctx.OutputWriter.Flush()
 		}
+		// the pcapng writer buffers: flush periodically so the output file is
+		// usable while the capture is still running
+		lastFlush := time.Now()
 
 		for packet := range mod.pktSourceChan {
 			if !mod.Running() {
@@ -202,6 +205,10 @@ func (mod *Sniffer) Start() error {
 			}
 
 			now := time.Now()
+			if mod.Ctx.OutputWriter != nil && now.Sub(lastFlush) > 2*time.Second {
+				mod.Ctx.OutputWriter.Flush()
+				lastFlush = now
+			}
 			if mod.Stats.FirstPacket.IsZero() {
 				mod.Stats.FirstPacket = now
 			}
@@ -224,8 +231,15 @@ func (mod *Sniffer) Start() error {
 					mod.onPacketMatched(packet)
 
 					if mod.Ctx.OutputWriter != nil {
-						mod.Ctx.OutputWriter.WritePacket(packet.Metadata().CaptureInfo, data)
-						mod.Stats.NumWrote++
+						// zero the interface index: live captures carry the OS
+						// ifindex, which the pcapng writer rejects
+						ci := packet.Metadata().CaptureInfo
+						ci.InterfaceIndex = 0
+						if err := mod.Ctx.OutputWriter.WritePacket(ci, data); err != nil {
+							mod.Debug("could not write packet to %s: %v", mod.Ctx.Output, err)
+						} else {
+							mod.Stats.NumWrote++
+						}
 					}
 				}
 			}

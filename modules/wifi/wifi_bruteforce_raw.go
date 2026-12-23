@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/bettercap/bettercap/v2/modules/wifi/wpa"
 	"github.com/bettercap/bettercap/v2/network"
@@ -30,9 +33,39 @@ type rawTarget struct {
 type rawTransport struct {
 	mod *WiFiModule
 	rx  chan gopacket.Packet
+	mu  sync.Mutex
 }
 
 func (t *rawTransport) Send(frame []byte) error {
+	// libpcap handles are not goroutine safe: the rogue AP sends from
+	// several goroutines (beacons, responders, bridge), serialize them
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	var err error
+	// retry on EAGAIN up to a ~1.2s budget: slow radios stall the TX queue for
+	// hundreds of milliseconds while the phy reconfigures (channel joins),
+	// and critical frames (auth/assoc/EAPOL) must survive that
+	deadline := time.Now().Add(1200 * time.Millisecond)
+	for {
+		if err = t.mod.handle.WritePacketData(frame); err == nil {
+			t.mod.Session.Queue.TrackSent(uint64(len(frame)))
+			return nil
+		} else if !errors.Is(err, syscall.EAGAIN) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return fmt.Errorf("could not inject WiFi packet: %w", err)
+}
+
+// SendBestEffort transmits a disposable frame (beacon, probe response): a
+// single attempt, so periodic frames never stall critical ones behind EAGAIN
+// retries.
+func (t *rawTransport) SendBestEffort(frame []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
 	if err := t.mod.handle.WritePacketData(frame); err != nil {
 		return fmt.Errorf("could not inject WiFi packet: %w", err)
 	}
@@ -187,9 +220,9 @@ func (mod *WiFiModule) setupRawBruteforce() error {
 }
 
 // startRawReader starts the goroutine feeding frames from the monitor handle
-// to the raw bruteforce transport. The rx channel is closed when the reader
-// exits, unblocking any pending attempt.
-func (mod *WiFiModule) startRawReader() {
+// to the raw frame channel, while running() is true. The rx channel is closed
+// when the reader exits, unblocking any pending consumer.
+func (mod *WiFiModule) startRawReader(running func() bool) {
 	mod.reads.Add(1)
 	go func() {
 		defer mod.reads.Done()
@@ -199,13 +232,23 @@ func (mod *WiFiModule) startRawReader() {
 		for packet := range src.Packets() {
 			if packet == nil {
 				continue
-			} else if !mod.bruteforce.running.Load() {
+			} else if !running() {
 				return
 			}
-			select {
-			case mod.rawRx <- packet:
-			default:
+			// block until the consumer catches up instead of silently
+			// dropping frames: a full 256-slot channel used to eat EAPOL
+			// and DHCP exchanges under beacon load, for good
+			for {
+				select {
+				case mod.rawRx <- packet:
+					goto sent
+				case <-time.After(50 * time.Millisecond):
+					if !running() {
+						return
+					}
+				}
 			}
+		sent:
 		}
 	}()
 }
@@ -248,7 +291,7 @@ func wifiBruteforceRaw(mod *WiFiModule, job bruteforceJob) (bool, error) {
 	// move the IBSS shadow to the target channel so the AP's frames get
 	// acknowledged by the hardware
 	if mod.ibssShadow {
-		if err := mod.joinIBSSShadow(job.raw.channel, job.raw.target.BSSID); err != nil {
+		if err := mod.joinIBSSShadow(job.raw.channel, nil); err != nil {
 			mod.Warning("could not join the IBSS shadow on channel %d: %v", job.raw.channel, err)
 		}
 	}

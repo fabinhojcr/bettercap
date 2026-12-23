@@ -164,14 +164,7 @@ func (mod *WiFiModule) doFilter(station *network.Station) bool {
 }
 
 func (mod *WiFiModule) doFilterSnapshot(snapshot network.StationSnapshot) bool {
-	if mod.selector.Expression == nil {
-		return true
-	}
-	return mod.selector.Expression.MatchString(snapshot.HwAddress) ||
-		mod.selector.Expression.MatchString(snapshot.Hostname) ||
-		mod.selector.Expression.MatchString(snapshot.Alias) ||
-		mod.selector.Expression.MatchString(snapshot.Vendor) ||
-		mod.selector.Expression.MatchString(snapshot.Encryption)
+	return mod.selector.Matches(snapshot.HwAddress, snapshot.Hostname, snapshot.Alias, snapshot.Vendor, snapshot.Encryption)
 }
 
 func (mod *WiFiModule) doSelection() (err error, stations []*network.Station) {
@@ -179,7 +172,9 @@ func (mod *WiFiModule) doSelection() (err error, stations []*network.Station) {
 		return
 	}
 
-	if selected := mod.selectedAP(); selected != nil {
+	selected := mod.selectedAP()
+	apSelected := selected != nil
+	if apSelected {
 		selectedBSSID := selected.BSSID()
 		if ap, found := mod.Session.WiFi.Get(selectedBSSID); found {
 			stations = ap.Clients()
@@ -209,6 +204,11 @@ func (mod *WiFiModule) doSelection() (err error, stations []*network.Station) {
 	}
 	sort.Slice(filtered, func(i, j int) bool {
 		left, right := filtered[i], filtered[j]
+		if apSelected {
+			// an AP's client list is always sorted by MAC: the selector
+			// fields (rssi, seen, ...) reshuffle rows on every refresh
+			return left.snapshot.HwAddress < right.snapshot.HwAddress
+		}
 		switch mod.selector.SortField {
 		case "seen":
 			return left.snapshot.LastSeen.Before(right.snapshot.LastSeen)

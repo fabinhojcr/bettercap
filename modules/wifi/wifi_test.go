@@ -174,6 +174,13 @@ func TestNewWiFiModule(t *testing.T) {
 		"wifi.fake_auth bssid client",
 		"wifi.bruteforce on",
 		"wifi.bruteforce off",
+		"wifi.saenguine MODE|TARGET",
+		"wifi.rogue on",
+		"wifi.rogue off",
+		"wifi.rogue show",
+		"wifi.rogue.deauth MAC",
+		"wifi.rogue.csa BSSID",
+		"wifi.rogue.btm MAC [AP_BSSID]",
 	}
 
 	if len(handlers) != len(expectedHandlers) {

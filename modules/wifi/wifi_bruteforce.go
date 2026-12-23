@@ -295,10 +295,10 @@ func (mod *WiFiModule) startBruteforce() (err error) {
 		// keep NetworkManager away from the interface, best effort
 		mod.unmanageNetworkManager(ifName)
 
-		mod.rawRx = make(chan gopacket.Packet, 256)
+		mod.rawRx = make(chan gopacket.Packet, 1024)
 		mod.rawTransport = &rawTransport{mod: mod, rx: mod.rawRx}
 		mod.bruteforce.rawOnce = sync.Once{}
-		mod.startRawReader()
+		mod.startRawReader(mod.bruteforce.running.Load)
 
 		// create the IBSS shadow interface so that the AP's frames get
 		// acknowledged at the PHY level (see wifi_ibss_linux.go)

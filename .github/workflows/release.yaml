@@ -62,7 +62,7 @@ jobs:
       # Windows dependencies
       - name: Install libusb via mingw (Windows)
         if: matrix.os.name == 'windows'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: UCRT64
           install: |-
@@ -124,7 +124,7 @@ jobs:
         run: ls -l dist
 
       - name: Upload Release Assets
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         with:
           files: dist/bettercap_*
