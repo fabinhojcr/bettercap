@@ -124,11 +124,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
-        stopBettercap()
-        super.onTaskRemoved(rootIntent)
-    }
-
     private fun stopBettercap() {
         try {
             ProcessBuilder("su", "-c", "pkill -9 -x bettercap 2>/dev/null || true")
