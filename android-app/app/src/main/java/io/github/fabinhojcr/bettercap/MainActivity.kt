@@ -10,6 +10,7 @@ import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
@@ -41,6 +42,8 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun openLog() { runOnUiThread { showLogDialog() } }
+                @JavascriptInterface
+                fun closeApp() { runOnUiThread { closeAndExit() } }
             }, "Android")
 
             webViewClient = object : WebViewClient() {
@@ -52,6 +55,9 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     Log.i(TAG, "Pagina carregada: " + url)
+                    if (url != null && url.startsWith("http://127.0.0.1:$UI_PORT")) {
+                        injectFloatingCloseButton()
+                    }
                 }
 
                 override fun onReceivedError(
@@ -64,6 +70,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContentView(webView)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    showCloseConfirmation()
+                }
+            }
+        })
 
         webView.loadDataWithBaseURL("http://127.0.0.1/", buildSplashHtml(), "text/html", "UTF-8", null)
 
@@ -108,16 +124,52 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        stopBettercap()
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun stopBettercap() {
         try {
             ProcessBuilder("su", "-c", "pkill -9 -x bettercap 2>/dev/null || true")
                 .redirectErrorStream(true)
                 .start()
-                .waitFor()
-            Log.i(TAG, "bettercap encerrado no onDestroy")
+            Log.i(TAG, "pkill enviado para bettercap")
         } catch (t: Throwable) {
             Log.w(TAG, "Falha ao encerrar bettercap: ${t.message}")
         }
+    }
+
+    private fun closeAndExit() {
+        stopBettercap()
+        try { previewServer?.stop() } catch (_: Throwable) {}
+        try { mockApiServer?.stop() } catch (_: Throwable) {}
+        finish()
+    }
+
+    private fun showCloseConfirmation() {
+        AlertDialog.Builder(this)
+            .setTitle("Fechar Bettercap?")
+            .setMessage("O motor Bettercap sera encerrado e o app fechado.")
+            .setPositiveButton("Fechar") { _, _ -> closeAndExit() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun injectFloatingCloseButton() {
+        val js = """
+            (function() {
+                if (document.getElementById('android-close-btn')) return;
+                var btn = document.createElement('button');
+                btn.id = 'android-close-btn';
+                btn.textContent = '\u2715';
+                btn.title = 'Fechar app';
+                btn.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
+                btn.onclick = function(){ Android.closeApp(); };
+                document.body.appendChild(btn);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     private fun showLogDialog() {
@@ -282,8 +334,10 @@ class MainActivity : AppCompatActivity() {
                 "@keyframes spin{to{transform:rotate(360deg);}}" +
                 "#status{font-size:0.9rem;color:#bdc1c6;margin-bottom:16px;}" +
                 ".btn{background:#1e2127;color:#00d492;border:1px solid #00d492;padding:8px 18px;" +
-                "border-radius:6px;font-family:inherit;font-size:0.85rem;cursor:pointer;}" +
+                "border-radius:6px;font-family:inherit;font-size:0.85rem;cursor:pointer;margin:4px;}" +
                 ".btn:active{background:#00d492;color:#111315;}" +
+                ".btn-danger{background:#3a1e1e;color:#ff6b6b;border-color:#ff6b6b;}" +
+                ".btn-danger:active{background:#ff6b6b;color:#111315;}" +
                 "</style></head><body>" +
                 "<div class='wrap'>" +
                 imgTag +
@@ -291,7 +345,10 @@ class MainActivity : AppCompatActivity() {
                 "<div class='credit'>Port Android por Fabinhojcr</div>" +
                 "<div id='spinner' class='spinner'></div>" +
                 "<div id='status'>Preparando ambiente...</div>" +
+                "<div>" +
                 "<button class='btn' onclick='Android.openLog()'>Ver log</button>" +
+                "<button class='btn btn-danger' onclick='Android.closeApp()'>Fechar app</button>" +
+                "</div>" +
                 "</div></body></html>"
     }
 
