@@ -21,6 +21,7 @@ class MainActivity : AppCompatActivity() {
     private val UI_PORT = 8088
     private val TAG = "Bettercap"
     private var previewServer: AssetServer? = null
+    private var mockApiServer: MockApiServer? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,9 +82,12 @@ class MainActivity : AppCompatActivity() {
                         throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
                     }
                 } else {
-                    // Modo visualizacao: sem root, serve a UI localmente
-                    updateSplashStatus("Modo visualizacao (sem root): carregando interface...")
+                    updateSplashStatus("Modo visualizacao (sem root)...")
+                    startMockApiServer()
                     startPreviewServer()
+                    if (!waitForPort(API_PORT, 8000)) {
+                        throw RuntimeException("servidor mock da API nao respondeu na porta $API_PORT")
+                    }
                     if (!waitForPort(UI_PORT, 8000)) {
                         throw RuntimeException("servidor local de preview nao respondeu na porta $UI_PORT")
                     }
@@ -129,7 +133,6 @@ class MainActivity : AppCompatActivity() {
                     bytes.size.toLong()
                 )
             } catch (_: Throwable) {
-                // Fallback para SPA routing
                 try {
                     val bytes = assets.open("ui/index.html").use { it.readBytes() }
                     newFixedLengthResponse(
@@ -142,6 +145,61 @@ class MainActivity : AppCompatActivity() {
                     newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
                 }
             }
+        }
+    }
+
+    private inner class MockApiServer(port: Int) : NanoHTTPD(port) {
+        private fun withCors(resp: Response): Response {
+            resp.addHeader("Access-Control-Allow-Origin", "*")
+            resp.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            resp.addHeader("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            return resp
+        }
+
+        override fun serve(session: IHTTPSession): Response {
+            if (session.method == Method.OPTIONS) {
+                return withCors(newFixedLengthResponse(Response.Status.OK, "text/plain", ""))
+            }
+
+            val uri = session.uri
+            return when {
+                uri == "/api/session" && session.method == Method.GET -> {
+                    withCors(newFixedLengthResponse(Response.Status.OK, "application/json", loadMockSession()))
+                }
+                uri == "/api/session" && session.method == Method.POST -> {
+                    val body = HashMap<String, String>()
+                    try { session.parseBody(body) } catch (_: Throwable) {}
+                    withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "{\"success\":true}"))
+                }
+                uri.startsWith("/api/events") -> {
+                    withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "[]"))
+                }
+                uri.startsWith("/api/") -> {
+                    withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "{}"))
+                }
+                else -> {
+                    withCors(newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found"))
+                }
+            }
+        }
+    }
+
+    private fun loadMockSession(): String {
+        return try {
+            assets.open("mock_session.json").use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (_: Throwable) {
+            "{\"version\":\"2.43.0\",\"os\":\"android\",\"arch\":\"amd64\",\"active\":true,\"modules\":[],\"lan\":{\"hosts\":[]}}"
+        }
+    }
+
+    private fun startMockApiServer() {
+        try {
+            mockApiServer?.stop()
+            mockApiServer = MockApiServer(API_PORT).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false) }
+            Log.i(TAG, "Servidor mock da API iniciado na porta $API_PORT")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Erro ao iniciar servidor mock da API", t)
+            throw t
         }
     }
 
