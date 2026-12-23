@@ -1,11 +1,13 @@
 package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.Log
 import android.webkit.HttpAuthHandler
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -36,15 +38,16 @@ class MainActivity : AppCompatActivity() {
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.mediaPlaybackRequiresUserGesture = false
 
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun openLog() { runOnUiThread { showLogDialog() } }
+            }, "Android")
+
             webViewClient = object : WebViewClient() {
                 override fun onReceivedHttpAuthRequest(
-                    view: WebView?,
-                    handler: HttpAuthHandler?,
-                    host: String?,
-                    realm: String?
-                ) {
-                    handler?.proceed("user", "pass")
-                }
+                    view: WebView?, handler: HttpAuthHandler?,
+                    host: String?, realm: String?
+                ) { handler?.proceed("user", "pass") }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
@@ -52,10 +55,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onReceivedError(
-                    view: WebView?,
-                    errorCode: Int,
-                    description: String?,
-                    failingUrl: String?
+                    view: WebView?, errorCode: Int,
+                    description: String?, failingUrl: String?
                 ) {
                     super.onReceivedError(view, errorCode, description, failingUrl)
                     Log.e(TAG, "Erro no WebView: $errorCode - $description (URL: $failingUrl)")
@@ -64,7 +65,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(webView)
 
-        webView.loadDataWithBaseURL(null, buildSplashHtml(), "text/html", "UTF-8", null)
+        webView.loadDataWithBaseURL("http://127.0.0.1/", buildSplashHtml(), "text/html", "UTF-8", null)
 
         Thread {
             try {
@@ -76,7 +77,6 @@ class MainActivity : AppCompatActivity() {
                     if (!waitForPort(API_PORT, 25000)) {
                         throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
                     }
-
                     updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
                     if (!waitForPort(UI_PORT, 15000)) {
                         throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
@@ -86,10 +86,10 @@ class MainActivity : AppCompatActivity() {
                     startMockApiServer()
                     startPreviewServer()
                     if (!waitForPort(API_PORT, 8000)) {
-                        throw RuntimeException("servidor mock da API nao respondeu na porta $API_PORT")
+                        throw RuntimeException("servidor mock nao respondeu na porta $API_PORT")
                     }
                     if (!waitForPort(UI_PORT, 8000)) {
-                        throw RuntimeException("servidor local de preview nao respondeu na porta $UI_PORT")
+                        throw RuntimeException("servidor de preview nao respondeu na porta $UI_PORT")
                     }
                 }
             } catch (t: Throwable) {
@@ -97,8 +97,46 @@ class MainActivity : AppCompatActivity() {
                 updateSplashError(t.message ?: "Erro desconhecido")
             }
 
+            runOnUiThread { webView.loadUrl("http://127.0.0.1:$UI_PORT/") }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        stopBettercap()
+        try { previewServer?.stop() } catch (_: Throwable) {}
+        try { mockApiServer?.stop() } catch (_: Throwable) {}
+        super.onDestroy()
+    }
+
+    private fun stopBettercap() {
+        try {
+            ProcessBuilder("su", "-c", "pkill -9 -x bettercap 2>/dev/null || true")
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+            Log.i(TAG, "bettercap encerrado no onDestroy")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Falha ao encerrar bettercap: ${t.message}")
+        }
+    }
+
+    private fun showLogDialog() {
+        Thread {
+            val log = try {
+                val proc = ProcessBuilder(
+                    "su", "-c",
+                    "tail -100 /data/local/tmp/bettercap.log 2>/dev/null || echo '(log vazio)'"
+                ).redirectErrorStream(true).start()
+                proc.inputStream.bufferedReader().readText().also { proc.waitFor() }
+            } catch (t: Throwable) {
+                "Erro ao ler log: ${t.message}"
+            }
             runOnUiThread {
-                webView.loadUrl("http://127.0.0.1:$UI_PORT/")
+                AlertDialog.Builder(this)
+                    .setTitle("bettercap.log")
+                    .setMessage(log)
+                    .setPositiveButton("OK", null)
+                    .show()
             }
         }.start()
     }
@@ -123,24 +161,13 @@ class MainActivity : AppCompatActivity() {
                 clean.endsWith(".map") -> "application/json"
                 else -> "application/octet-stream"
             }
-
             return try {
                 val bytes = assets.open("ui/$clean").use { it.readBytes() }
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    mime,
-                    ByteArrayInputStream(bytes),
-                    bytes.size.toLong()
-                )
+                newFixedLengthResponse(Response.Status.OK, mime, ByteArrayInputStream(bytes), bytes.size.toLong())
             } catch (_: Throwable) {
                 try {
                     val bytes = assets.open("ui/index.html").use { it.readBytes() }
-                    newFixedLengthResponse(
-                        Response.Status.OK,
-                        "text/html",
-                        ByteArrayInputStream(bytes),
-                        bytes.size.toLong()
-                    )
+                    newFixedLengthResponse(Response.Status.OK, "text/html", ByteArrayInputStream(bytes), bytes.size.toLong())
                 } catch (e: Throwable) {
                     newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
                 }
@@ -160,26 +187,21 @@ class MainActivity : AppCompatActivity() {
             if (session.method == Method.OPTIONS) {
                 return withCors(newFixedLengthResponse(Response.Status.OK, "text/plain", ""))
             }
-
             val uri = session.uri
             return when {
-                uri == "/api/session" && session.method == Method.GET -> {
+                uri == "/api/session" && session.method == Method.GET ->
                     withCors(newFixedLengthResponse(Response.Status.OK, "application/json", loadMockSession()))
-                }
                 uri == "/api/session" && session.method == Method.POST -> {
                     val body = HashMap<String, String>()
                     try { session.parseBody(body) } catch (_: Throwable) {}
                     withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "{\"success\":true}"))
                 }
-                uri.startsWith("/api/events") -> {
+                uri.startsWith("/api/events") ->
                     withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "[]"))
-                }
-                uri.startsWith("/api/") -> {
+                uri.startsWith("/api/") ->
                     withCors(newFixedLengthResponse(Response.Status.OK, "application/json", "{}"))
-                }
-                else -> {
+                else ->
                     withCors(newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found"))
-                }
             }
         }
     }
@@ -218,8 +240,7 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             val escaped = text.replace("'", "\\'")
             webView.evaluateJavascript(
-                "var el=document.getElementById('status'); if(el) el.innerText='$escaped';",
-                null
+                "var el=document.getElementById('status'); if(el) el.innerText='$escaped';", null
             )
         }
     }
@@ -240,17 +261,12 @@ class MainActivity : AppCompatActivity() {
         try {
             assets.open("ui/assets/images/logo.png").use { inp ->
                 val bytes = inp.readBytes()
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                logoDataUri = "data:image/png;base64,$b64"
+                logoDataUri = "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
 
-        val imgTag = if (logoDataUri.isNotEmpty()) {
-            "<img class='logo' src='$logoDataUri' alt='Bettercap' />"
-        } else {
-            ""
-        }
+        val imgTag = if (logoDataUri.isNotEmpty())
+            "<img class='logo' src='$logoDataUri' alt='Bettercap' />" else ""
 
         return "<!DOCTYPE html><html><head><meta charset='utf-8'>" +
                 "<meta name='viewport' content='width=device-width, initial-scale=1'>" +
@@ -264,7 +280,10 @@ class MainActivity : AppCompatActivity() {
                 ".spinner{width:32px;height:32px;border:3px solid #2a2e33;border-top-color:#00d492;" +
                 "border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px auto;}" +
                 "@keyframes spin{to{transform:rotate(360deg);}}" +
-                "#status{font-size:0.9rem;color:#bdc1c6;}" +
+                "#status{font-size:0.9rem;color:#bdc1c6;margin-bottom:16px;}" +
+                ".btn{background:#1e2127;color:#00d492;border:1px solid #00d492;padding:8px 18px;" +
+                "border-radius:6px;font-family:inherit;font-size:0.85rem;cursor:pointer;}" +
+                ".btn:active{background:#00d492;color:#111315;}" +
                 "</style></head><body>" +
                 "<div class='wrap'>" +
                 imgTag +
@@ -272,6 +291,7 @@ class MainActivity : AppCompatActivity() {
                 "<div class='credit'>Port Android por Fabinhojcr</div>" +
                 "<div id='spinner' class='spinner'></div>" +
                 "<div id='status'>Preparando ambiente...</div>" +
+                "<button class='btn' onclick='Android.openLog()'>Ver log</button>" +
                 "</div></body></html>"
     }
 
@@ -279,14 +299,10 @@ class MainActivity : AppCompatActivity() {
         val children = assets.list(assetPath) ?: return
         if (children.isEmpty()) {
             destDir.parentFile?.mkdirs()
-            assets.open(assetPath).use { inp ->
-                destDir.outputStream().use { out -> inp.copyTo(out) }
-            }
+            assets.open(assetPath).use { inp -> destDir.outputStream().use { out -> inp.copyTo(out) } }
         } else {
             destDir.mkdirs()
-            for (child in children) {
-                copyAssetDir("$assetPath/$child", File(destDir, child))
-            }
+            for (child in children) copyAssetDir("$assetPath/$child", File(destDir, child))
         }
     }
 
@@ -303,9 +319,7 @@ class MainActivity : AppCompatActivity() {
     private fun startBettercap(): Boolean {
         val assetName = pickBinaryAsset()
         val cacheBin = File(cacheDir, assetName)
-        assets.open(assetName).use { inp ->
-            cacheBin.outputStream().use { out -> inp.copyTo(out) }
-        }
+        assets.open(assetName).use { inp -> cacheBin.outputStream().use { out -> inp.copyTo(out) } }
         cacheBin.setExecutable(true, false)
 
         val cacheUi = File(cacheDir, "ui")
@@ -325,7 +339,6 @@ class MainActivity : AppCompatActivity() {
             "http.server on\n"
         )
 
-        val gateway = "192.168.1.1"
         val cmd = "pkill -9 -x bettercap 2>/dev/null || true; " +
                 "sleep 2; " +
                 "rm -f /data/local/tmp/bettercap 2>/dev/null || true; " +
@@ -335,22 +348,21 @@ class MainActivity : AppCompatActivity() {
                 "cp -r ${cacheUi.absolutePath} /data/local/tmp/ui && " +
                 "chmod -R 755 /data/local/tmp/ui && " +
                 "cp ${caplet.absolutePath} /data/local/tmp/bettercap-ui.cap && " +
+                "GW=\$(ip route 2>/dev/null | awk '/^default/ {print \$3; exit}'); " +
+                "[ -z \"\$GW\" ] && GW=192.168.1.1; " +
+                "echo \"gateway=\$GW\" >> /data/local/tmp/bettercap.log; " +
                 "cd /data/local/tmp && " +
-                "setsid sh -c 'nohup /data/local/tmp/bettercap -no-history -gateway-override $gateway -caplet /data/local/tmp/bettercap-ui.cap > /data/local/tmp/bettercap.log 2>&1 < /dev/null &' > /dev/null 2>&1 < /dev/null & " +
+                "setsid sh -c \"nohup /data/local/tmp/bettercap -no-history -gateway-override \$GW -caplet /data/local/tmp/bettercap-ui.cap >> /data/local/tmp/bettercap.log 2>&1 < /dev/null &\" > /dev/null 2>&1 < /dev/null & " +
                 "echo started"
 
         return try {
             val proc = ProcessBuilder("su", "-i", "-c", cmd)
-                .redirectErrorStream(true)
-                .start()
-
+                .redirectErrorStream(true).start()
             val output = proc.inputStream.bufferedReader().readText()
             val exit = proc.waitFor()
             Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
-
-            if (exit == 0 && output.contains("started")) {
-                true
-            } else {
+            if (exit == 0 && output.contains("started")) true
+            else {
                 Log.w(TAG, "Root indisponivel ou su falhou (exit=$exit). Ativando modo visualizacao.")
                 false
             }
@@ -365,9 +377,7 @@ class MainActivity : AppCompatActivity() {
         while (System.currentTimeMillis() < deadline) {
             try {
                 Socket("127.0.0.1", port).use { return true }
-            } catch (_: Exception) {
-                Thread.sleep(250)
-            }
+            } catch (_: Exception) { Thread.sleep(250) }
         }
         return false
     }

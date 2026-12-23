@@ -10,6 +10,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute version
+        run: |
+          NAME=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
+          [ -z "$NAME" ] && NAME="2.43.0-android"
+          echo "VERSION_NAME=$NAME" >> $GITHUB_ENV
+          echo "VERSION_CODE=${{ github.run_number }}" >> $GITHUB_ENV
+          echo "==> Versao: $NAME (code ${{ github.run_number }})"
 
       - uses: actions/setup-go@v5
         with:
@@ -23,6 +33,7 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
+
       - name: Install NDK and platform
         run: |
           yes | sdkmanager --licenses > /dev/null
@@ -33,7 +44,23 @@ jobs:
           gradle-version: '8.9'
 
       - name: Install system deps
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq wget unzip flex bison
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq wget unzip flex bison curl bzip2
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('android-app/**/*.gradle*') }}
+          restore-keys: gradle-${{ runner.os }}-
 
       - name: Cache Android deps
         uses: actions/cache@v4
