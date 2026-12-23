@@ -22,3 +22,4 @@ stage/
 /*.cap
 /*.pcap
 /rogue_portal
+.github/workflows/*.bak
