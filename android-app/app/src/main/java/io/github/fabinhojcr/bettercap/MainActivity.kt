@@ -151,7 +151,6 @@ class MainActivity : AppCompatActivity() {
                 last = SuResult(exit == 0, bin, exit, out)
                 if (exit == 0) return last
             } catch (_: Throwable) {
-                // tenta o proximo
             }
         }
         return last
@@ -454,12 +453,22 @@ class MainActivity : AppCompatActivity() {
             "set http.server.address 127.0.0.1\n" +
             "set http.server.port $UI_PORT\n" +
             "set http.server.path /data/local/tmp/ui\n" +
+            "set https.server.certificate /data/local/tmp/bettercap-httpd.cert.pem\n" +
+            "set https.server.key /data/local/tmp/bettercap-httpd.key.pem\n" +
+            "set https.proxy.certificate /data/local/tmp/bettercap-ca.cert.pem\n" +
+            "set https.proxy.key /data/local/tmp/bettercap-ca.key.pem\n" +
+            "set dns.proxy.certificate /data/local/tmp/bettercap-ca.cert.pem\n" +
+            "set dns.proxy.key /data/local/tmp/bettercap-ca.key.pem\n" +
+            "set zerogod.advertise.certificate /data/local/tmp/bettercap-zerogod.cert.pem\n" +
+            "set zerogod.advertise.key /data/local/tmp/bettercap-zerogod.key.pem\n" +
+            "set wifi.handshakes.file /data/local/tmp/bettercap-wifi-handshakes.pcap\n" +
             "api.rest on\n" +
             "http.server on\n"
         )
 
         val cmd = "pkill -9 -x bettercap 2>/dev/null || true; " +
                 "sleep 2; " +
+                "mkdir -p /data/local/tmp/home /data/local/tmp/caplets /data/local/tmp/ui 2>/dev/null || true; " +
                 "rm -f /data/local/tmp/bettercap 2>/dev/null || true; " +
                 "rm -rf /data/local/tmp/ui 2>/dev/null || true; " +
                 "cp ${cacheBin.absolutePath} /data/local/tmp/bettercap && " +
@@ -468,11 +477,12 @@ class MainActivity : AppCompatActivity() {
                 "chmod -R 755 /data/local/tmp/ui && " +
                 "cp ${caplet.absolutePath} /data/local/tmp/bettercap-ui.cap && " +
                 "cd /data/local/tmp && " +
+                "export HOME=/data/local/tmp/home && " +
                 "/data/local/tmp/bettercap -version || { echo EXEC_FAIL; exit 1; }; " +
                 "GW=\$(ip route 2>/dev/null | awk '/^default/ {print \$3; exit}'); " +
                 "[ -z \"\$GW\" ] && GW=192.168.1.1; " +
                 "echo \"gateway=\$GW\" > /data/local/tmp/bettercap.log; " +
-                "( /data/local/tmp/bettercap -no-history -gateway-override \$GW -caplet /data/local/tmp/bettercap-ui.cap >> /data/local/tmp/bettercap.log 2>&1 < /dev/null & ) && " +
+                "( /data/local/tmp/bettercap -no-history -caplets-path /data/local/tmp/caplets -gateway-override \$GW -caplet /data/local/tmp/bettercap-ui.cap >> /data/local/tmp/bettercap.log 2>&1 < /dev/null & ) && " +
                 "echo started"
 
         val res = trySuCommand(cmd)
