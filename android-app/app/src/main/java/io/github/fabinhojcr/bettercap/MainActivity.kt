@@ -110,27 +110,32 @@ class MainActivity : AppCompatActivity() {
 
         Thread {
             try {
-                updateSplashStatus("Iniciando motor Bettercap...")
-                val startedWithRoot = startBettercap()
-
-                if (startedWithRoot) {
-                    updateSplashStatus("Aguardando API REST (porta $API_PORT)...")
-                    if (!waitForPort(API_PORT, 25000)) {
-                        throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
-                    }
-                    updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
-                    if (!waitForPort(UI_PORT, 15000)) {
-                        throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
-                    }
+                val alreadyRunning = waitForPort(API_PORT, 500) && waitForPort(UI_PORT, 500)
+                if (alreadyRunning) {
+                    updateSplashStatus("Bettercap ja esta rodando...")
                 } else {
-                    updateSplashStatus("Modo visualizacao (sem root)...")
-                    startMockApiServer()
-                    startPreviewServer()
-                    if (!waitForPort(API_PORT, 8000)) {
-                        throw RuntimeException("servidor mock nao respondeu na porta $API_PORT")
-                    }
-                    if (!waitForPort(UI_PORT, 8000)) {
-                        throw RuntimeException("servidor de preview nao respondeu na porta $UI_PORT")
+                    updateSplashStatus("Iniciando motor Bettercap...")
+                    val startedWithRoot = startBettercap()
+
+                    if (startedWithRoot) {
+                        updateSplashStatus("Aguardando API REST (porta $API_PORT)...")
+                        if (!waitForPort(API_PORT, 25000)) {
+                            throw RuntimeException("api.rest nao respondeu na porta $API_PORT em 25s")
+                        }
+                        updateSplashStatus("Carregando interface Hydra (porta $UI_PORT)...")
+                        if (!waitForPort(UI_PORT, 15000)) {
+                            throw RuntimeException("http.server nao respondeu na porta $UI_PORT em 15s")
+                        }
+                    } else {
+                        updateSplashStatus("Modo visualizacao (sem root)...")
+                        startMockApiServer()
+                        startPreviewServer()
+                        if (!waitForPort(API_PORT, 8000)) {
+                            throw RuntimeException("servidor mock nao respondeu na porta $API_PORT")
+                        }
+                        if (!waitForPort(UI_PORT, 8000)) {
+                            throw RuntimeException("servidor de preview nao respondeu na porta $UI_PORT")
+                        }
                     }
                 }
             } catch (t: Throwable) {
@@ -336,9 +341,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        stopBettercap()
-        try { previewServer?.stop() } catch (_: Throwable) {}
-        try { mockApiServer?.stop() } catch (_: Throwable) {}
+        if (!isChangingConfigurations) {
+            stopBettercap()
+            try { previewServer?.stop() } catch (_: Throwable) {}
+            try { mockApiServer?.stop() } catch (_: Throwable) {}
+        }
         super.onDestroy()
     }
 
