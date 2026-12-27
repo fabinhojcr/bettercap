@@ -2,6 +2,8 @@ package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
@@ -10,13 +12,18 @@ import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
 import java.net.Socket
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
@@ -55,6 +62,13 @@ class MainActivity : AppCompatActivity() {
                         }
                     }.start()
                 }
+                @JavascriptInterface
+                fun checkForApkUpdate() {
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Verificando atualizacoes no GitHub...", Toast.LENGTH_SHORT).show()
+                    }
+                    Thread { performApkUpdateCheck() }.start()
+                }
             }, "Android")
 
             webViewClient = object : WebViewClient() {
@@ -67,7 +81,7 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     Log.i(TAG, "Pagina carregada: " + url)
                     if (url != null && url.startsWith("http://127.0.0.1:$UI_PORT")) {
-                        injectFloatingCloseButton()
+                        injectHydraHooks()
                     }
                 }
 
@@ -127,6 +141,137 @@ class MainActivity : AppCompatActivity() {
 
             runOnUiThread { webView.loadUrl("http://127.0.0.1:$UI_PORT/") }
         }.start()
+    }
+
+    private fun performApkUpdateCheck() {
+        try {
+            val apiUrl = URL("https://api.github.com/repos/fabinhojcr/bettercap/releases/latest")
+            val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "BettercapAndroidPort")
+                setRequestProperty("Accept", "application/vnd.github+json")
+                connectTimeout = 15000
+                readTimeout = 20000
+            }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                throw RuntimeException("GitHub API HTTP $code")
+            }
+            val json = JSONObject(body)
+            val tagName = json.optString("tag_name", "")
+            val assets = json.optJSONArray("assets")
+            var downloadUrl = ""
+            var fileName = ""
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    val name = a.optString("name", "")
+                    if (name.endsWith(".apk")) {
+                        downloadUrl = a.optString("browser_download_url", "")
+                        fileName = name
+                        break
+                    }
+                }
+            }
+            if (downloadUrl.isEmpty()) {
+                throw RuntimeException("Nenhum APK encontrado na release '$tagName'")
+            }
+
+            val regex = Regex("(\\d+)")
+            val remoteBuild = regex.find(tagName)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val pInfo = packageManager.getPackageInfo(packageName, 0)
+            val currentCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode.toLong()
+            }
+
+            if (remoteBuild > 0L && remoteBuild <= currentCode) {
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Sem atualizacoes")
+                        .setMessage("Voce ja esta na versao mais recente.\nInstalado: build $currentCode\nGitHub: $tagName")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+                return
+            }
+
+            runOnUiThread {
+                Toast.makeText(this, "Baixando $tagName ($fileName)...", Toast.LENGTH_LONG).show()
+            }
+            val apkFile = File(filesDir, "update.apk")
+            if (apkFile.exists()) apkFile.delete()
+            val dlConn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "BettercapAndroidPort")
+                connectTimeout = 20000
+                readTimeout = 120000
+                instanceFollowRedirects = true
+            }
+            dlConn.inputStream.use { inp ->
+                FileOutputStream(apkFile).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var n: Int
+                    while (inp.read(buf).also { n = it } > 0) {
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            dlConn.disconnect()
+
+            runOnUiThread {
+                Toast.makeText(this, "Download concluido. Instalando...", Toast.LENGTH_LONG).show()
+            }
+
+            val rootOk = trySuCommand("id").ok
+            if (rootOk) {
+                val res = trySuCommand("cp \"${apkFile.absolutePath}\" /data/local/tmp/update.apk && chmod 644 /data/local/tmp/update.apk && pm install -r /data/local/tmp/update.apk")
+                if (!res.ok) {
+                    runOnUiThread {
+                        AlertDialog.Builder(this)
+                            .setTitle("Falha ao instalar via root")
+                            .setMessage(res.output.trim())
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            } else {
+                val uri: Uri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runOnUiThread {
+                    try {
+                        startActivity(intent)
+                    } catch (t: Throwable) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Falha ao abrir instalador")
+                            .setMessage(t.message ?: "Erro desconhecido")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Erro na atualizacao APK", t)
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("Erro ao verificar atualizacao")
+                    .setMessage(t.message ?: "Erro desconhecido")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
     }
 
     data class SuResult(val ok: Boolean, val binary: String, val exit: Int, val output: String)
@@ -217,12 +362,56 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun injectFloatingCloseButton() {
-        val js = "(function(){ if(document.getElementById('android-close-btn')) return; " +
-                "var btn=document.createElement('button'); btn.id='android-close-btn'; " +
-                "btn.textContent='\\u2715'; btn.title='Fechar app'; " +
-                "btn.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;'; " +
-                "btn.onclick=function(){ Android.closeApp(); }; document.body.appendChild(btn); })();"
+    private fun injectHydraHooks() {
+        val js = """
+            (function(){
+                if (document.getElementById('android-close-btn') === null) {
+                    var btn=document.createElement('button');
+                    btn.id='android-close-btn';
+                    btn.textContent='\u2715';
+                    btn.title='Fechar app';
+                    btn.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
+                    btn.onclick=function(){ Android.closeApp(); };
+                    document.body.appendChild(btn);
+                }
+                if (window.__bcUpdateHooked) return;
+                window.__bcUpdateHooked = true;
+                var origOpen = XMLHttpRequest.prototype.open;
+                var origSend = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    this.__bcMethod = method;
+                    this.__bcUrl = url;
+                    return origOpen.apply(this, arguments);
+                };
+                XMLHttpRequest.prototype.send = function(body) {
+                    try {
+                        if (this.__bcMethod && String(this.__bcMethod).toUpperCase() === 'POST'
+                            && this.__bcUrl && String(this.__bcUrl).indexOf('/api/session') !== -1
+                            && body && String(body).indexOf('update.check') !== -1) {
+                            if (window.Android && Android.checkForApkUpdate) {
+                                Android.checkForApkUpdate();
+                            }
+                        }
+                    } catch(e) {}
+                    return origSend.apply(this, arguments);
+                };
+                if (window.fetch) {
+                    var origFetch = window.fetch;
+                    window.fetch = function(input, init) {
+                        try {
+                            var url = typeof input === 'string' ? input : (input && input.url) || '';
+                            var body = init && init.body ? String(init.body) : '';
+                            if (url.indexOf('/api/session') !== -1 && body.indexOf('update.check') !== -1) {
+                                if (window.Android && Android.checkForApkUpdate) {
+                                    Android.checkForApkUpdate();
+                                }
+                            }
+                        } catch(e) {}
+                        return origFetch.apply(this, arguments);
+                    };
+                }
+            })();
+        """.trimIndent()
         webView.evaluateJavascript(js, null)
     }
 
