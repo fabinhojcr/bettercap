@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import fi.iki.elonen.NanoHTTPD
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.Socket
@@ -25,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private val TAG = "Bettercap"
     private var previewServer: AssetServer? = null
     private var mockApiServer: MockApiServer? = null
+    private var lastStartupError: String = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +46,15 @@ class MainActivity : AppCompatActivity() {
                 fun openLog() { runOnUiThread { showLogDialog() } }
                 @JavascriptInterface
                 fun closeApp() { runOnUiThread { closeAndExit() } }
+                @JavascriptInterface
+                fun runDiag() {
+                    Thread {
+                        val out = collectDiagnostics()
+                        runOnUiThread {
+                            webView.evaluateJavascript("showDiag(" + JSONObject.quote(out) + ");", null)
+                        }
+                    }.start()
+                }
             }, "Android")
 
             webViewClient = object : WebViewClient() {
@@ -109,12 +120,75 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (t: Throwable) {
+                lastStartupError = t.message ?: "Erro desconhecido"
                 Log.e(TAG, "Startup error", t)
-                updateSplashError(t.message ?: "Erro desconhecido")
+                updateSplashError(lastStartupError)
             }
 
             runOnUiThread { webView.loadUrl("http://127.0.0.1:$UI_PORT/") }
         }.start()
+    }
+
+    data class SuResult(val ok: Boolean, val binary: String, val exit: Int, val output: String)
+
+    private fun trySuCommand(cmd: String): SuResult {
+        val candidates = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/debug_ramdisk/su",
+            "su"
+        )
+        var last = SuResult(false, "", -1, "nenhum su encontrado")
+        for (bin in candidates) {
+            try {
+                val proc = ProcessBuilder(bin, "-c", cmd)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText()
+                val exit = proc.waitFor()
+                last = SuResult(exit == 0, bin, exit, out)
+                if (exit == 0) return last
+            } catch (_: Throwable) {
+                // tenta o proximo
+            }
+        }
+        return last
+    }
+
+    private fun collectDiagnostics(): String {
+        val sb = StringBuilder()
+        sb.appendLine("== DISPOSITIVO ==")
+        sb.appendLine("ABIs: " + Build.SUPPORTED_ABIS.joinToString())
+        sb.appendLine("Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")")
+
+        sb.appendLine()
+        sb.appendLine("== TESTE DE SU ==")
+        val idRes = trySuCommand("id")
+        sb.appendLine("binario usado: " + idRes.binary)
+        sb.appendLine("exit: " + idRes.exit)
+        sb.appendLine("saida: " + idRes.output.trim())
+
+        sb.appendLine()
+        sb.appendLine("== COMANDO DIAGNOSTICO ==")
+        val diagCmd = "echo '--- id ---'; id; " +
+                "echo '--- uname ---'; uname -a; " +
+                "echo '--- mount local/tmp ---'; mount | grep local/tmp; " +
+                "echo '--- ls bettercap ---'; ls -la /data/local/tmp/bettercap 2>&1; " +
+                "echo '--- bettercap -version ---'; /data/local/tmp/bettercap -version 2>&1; " +
+                "echo '--- ps ---'; ps -A | grep bettercap 2>&1 || echo sem_processo; " +
+                "echo '--- log tail ---'; tail -n 40 /data/local/tmp/bettercap.log 2>&1 || echo sem_log"
+        val diagRes = trySuCommand(diagCmd)
+        sb.appendLine("binario: " + diagRes.binary + " exit: " + diagRes.exit)
+        sb.appendLine(diagRes.output.trim())
+
+        if (lastStartupError.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("== ULTIMO ERRO DO APP ==")
+            sb.appendLine(lastStartupError)
+        }
+        return sb.toString()
     }
 
     override fun onDestroy() {
@@ -125,17 +199,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopBettercap() {
-        val cmd = "pkill bettercap 2>&1 || killall bettercap 2>&1 || true"
-        try {
-            val proc = ProcessBuilder("su", "-c", cmd)
-                .redirectErrorStream(true)
-                .start()
-            val out = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
-            Log.i(TAG, "stopBettercap output: $out")
-        } catch (t: Throwable) {
-            Log.w(TAG, "Falha ao encerrar bettercap: ${t.message}")
-        }
+        trySuCommand("pkill bettercap 2>&1 || killall bettercap 2>&1 || true")
     }
 
     private fun closeAndExit() {
@@ -155,36 +219,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectFloatingCloseButton() {
-        val js = """
-            (function() {
-                if (document.getElementById('android-close-btn')) return;
-                var btn = document.createElement('button');
-                btn.id = 'android-close-btn';
-                btn.textContent = '\u2715';
-                btn.title = 'Fechar app';
-                btn.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
-                btn.onclick = function(){ Android.closeApp(); };
-                document.body.appendChild(btn);
-            })();
-        """.trimIndent()
+        val js = "(function(){ if(document.getElementById('android-close-btn')) return; " +
+                "var btn=document.createElement('button'); btn.id='android-close-btn'; " +
+                "btn.textContent='\\u2715'; btn.title='Fechar app'; " +
+                "btn.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;'; " +
+                "btn.onclick=function(){ Android.closeApp(); }; document.body.appendChild(btn); })();"
         webView.evaluateJavascript(js, null)
     }
 
     private fun showLogDialog() {
         Thread {
-            val log = try {
-                val proc = ProcessBuilder(
-                    "su", "-c",
-                    "tail -100 /data/local/tmp/bettercap.log 2>/dev/null || echo '(log vazio)'"
-                ).redirectErrorStream(true).start()
-                proc.inputStream.bufferedReader().readText().also { proc.waitFor() }
-            } catch (t: Throwable) {
-                "Erro ao ler log: ${t.message}"
-            }
+            val res = trySuCommand("tail -100 /data/local/tmp/bettercap.log 2>/dev/null || echo '(log vazio)'")
             runOnUiThread {
                 AlertDialog.Builder(this)
                     .setTitle("bettercap.log")
-                    .setMessage(log)
+                    .setMessage(res.output)
                     .setPositiveButton("OK", null)
                     .show()
             }
@@ -336,7 +385,16 @@ class MainActivity : AppCompatActivity() {
                 ".btn:active{background:#00d492;color:#111315;}" +
                 ".btn-danger{background:#3a1e1e;color:#ff6b6b;border-color:#ff6b6b;}" +
                 ".btn-danger:active{background:#ff6b6b;color:#111315;}" +
-                "</style></head><body>" +
+                "#diagOverlay{display:none;position:fixed;inset:0;background:#0d0f12;color:#e8eaed;z-index:99999;" +
+                "padding:16px;overflow:auto;text-align:left;}" +
+                "#diagOverlay pre{white-space:pre-wrap;word-break:break-word;font-size:0.8rem;margin:8px 0;}" +
+                "</style>" +
+                "<script>" +
+                "function showDiag(txt){ var o=document.getElementById('diagOverlay');" +
+                "document.getElementById('diagText').innerText=txt; o.style.display='block'; }" +
+                "function hideDiag(){ document.getElementById('diagOverlay').style.display='none'; }" +
+                "</script>" +
+                "</head><body>" +
                 "<div class='wrap'>" +
                 imgTag +
                 "<h1>Bettercap</h1>" +
@@ -345,9 +403,15 @@ class MainActivity : AppCompatActivity() {
                 "<div id='status'>Preparando ambiente...</div>" +
                 "<div>" +
                 "<button class='btn' onclick='Android.openLog()'>Ver log</button>" +
+                "<button class='btn' onclick='Android.runDiag()'>Diagnostico root</button>" +
                 "<button class='btn btn-danger' onclick='Android.closeApp()'>Fechar app</button>" +
                 "</div>" +
-                "</div></body></html>"
+                "</div>" +
+                "<div id='diagOverlay'>" +
+                "<button class='btn' onclick='hideDiag()'>Voltar</button>" +
+                "<pre id='diagText'></pre>" +
+                "</div>" +
+                "</body></html>"
     }
 
     private fun copyAssetDir(assetPath: String, destDir: File) {
@@ -403,28 +467,25 @@ class MainActivity : AppCompatActivity() {
                 "cp -r ${cacheUi.absolutePath} /data/local/tmp/ui && " +
                 "chmod -R 755 /data/local/tmp/ui && " +
                 "cp ${caplet.absolutePath} /data/local/tmp/bettercap-ui.cap && " +
+                "cd /data/local/tmp && " +
+                "/data/local/tmp/bettercap -version || { echo EXEC_FAIL; exit 1; }; " +
                 "GW=\$(ip route 2>/dev/null | awk '/^default/ {print \$3; exit}'); " +
                 "[ -z \"\$GW\" ] && GW=192.168.1.1; " +
-                "echo \"gateway=\$GW\" >> /data/local/tmp/bettercap.log; " +
-                "cd /data/local/tmp && " +
-                "setsid sh -c \"nohup /data/local/tmp/bettercap -no-history -gateway-override \$GW -caplet /data/local/tmp/bettercap-ui.cap >> /data/local/tmp/bettercap.log 2>&1 < /dev/null &\" > /dev/null 2>&1 < /dev/null & " +
+                "echo \"gateway=\$GW\" > /data/local/tmp/bettercap.log; " +
+                "( /data/local/tmp/bettercap -no-history -gateway-override \$GW -caplet /data/local/tmp/bettercap-ui.cap >> /data/local/tmp/bettercap.log 2>&1 < /dev/null & ) && " +
                 "echo started"
 
-        return try {
-            val proc = ProcessBuilder("su", "-i", "-c", cmd)
-                .redirectErrorStream(true).start()
-            val output = proc.inputStream.bufferedReader().readText()
-            val exit = proc.waitFor()
-            Log.i(TAG, "asset=$assetName su exit=$exit output=$output")
-            if (exit == 0 && output.contains("started")) true
-            else {
-                Log.w(TAG, "Root indisponivel ou su falhou (exit=$exit). Ativando modo visualizacao.")
-                false
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "su nao encontrado ou falhou. Ativando modo visualizacao: ${t.message}")
-            false
+        val res = trySuCommand(cmd)
+        Log.i(TAG, "asset=$assetName suRes ok=${res.ok} bin=${res.binary} exit=${res.exit} output=${res.output}")
+        if (!res.ok) {
+            lastStartupError = "su falhou (bin=${res.binary}, exit=${res.exit}): ${res.output.trim()}"
+            return false
         }
+        if (!res.output.contains("started")) {
+            lastStartupError = "comando nao retornou 'started': ${res.output.trim()}"
+            return false
+        }
+        return true
     }
 
     private fun waitForPort(port: Int, timeoutMs: Long): Boolean {
