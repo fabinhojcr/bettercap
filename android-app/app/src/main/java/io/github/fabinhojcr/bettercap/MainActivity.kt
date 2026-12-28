@@ -449,10 +449,10 @@ class MainActivity : AppCompatActivity() {
                     if (!targetNav) return false;
 
                     var btns = [
-                        { id: 'bc-btn-probe',  icon: 'fas fa-play',      text: 'Probe',  cmd: 'net.probe',    title: 'Toggle net.probe' },
-                        { id: 'bc-btn-sniff',  icon: 'fas fa-eye',       text: 'Sniff',  cmd: 'net.sniff',    title: 'Toggle net.sniff' },
-                        { id: 'bc-btn-arp',    icon: 'fas fa-crosshairs',text: 'ARP',    cmd: 'arp.spoof',    title: 'Toggle arp.spoof' },
-                        { id: 'bc-btn-events', icon: 'fas fa-bolt',      text: 'Events', cmd: 'events.stream', title: 'Toggle events.stream' }
+                        { id: 'bc-btn-http',   icon: 'fas fa-exchange-alt', text: 'HTTP',  cmd: 'http.proxy', title: 'Toggle http.proxy' },
+                        { id: 'bc-btn-sniff',  icon: 'fas fa-eye',          text: 'Sniff', cmd: 'net.sniff',  title: 'Toggle net.sniff' },
+                        { id: 'bc-btn-arp',    icon: 'fas fa-crosshairs',   text: 'ARP',   cmd: 'arp.spoof',  title: 'Toggle arp.spoof' },
+                        { id: 'bc-btn-dns',    icon: 'fas fa-globe',        text: 'DNS',   cmd: 'dns.spoof',  title: 'Toggle dns.spoof' }
                     ];
 
                     var wrapper = document.createElement('span');
