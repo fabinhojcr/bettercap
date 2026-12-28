@@ -2,16 +2,21 @@ package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +29,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -34,6 +40,11 @@ class MainActivity : AppCompatActivity() {
     private var previewServer: AssetServer? = null
     private var mockApiServer: MockApiServer? = null
     private var lastStartupError: String = ""
+
+    private var updateDialog: AlertDialog? = null
+    private var updateStatusText: TextView? = null
+    private var updateProgressBar: ProgressBar? = null
+    @Volatile private var updateInProgress = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,10 +75,24 @@ class MainActivity : AppCompatActivity() {
                 }
                 @JavascriptInterface
                 fun checkForApkUpdate() {
-                    runOnUiThread {
-                        Toast.makeText(this@MainActivity, "Verificando atualizacoes no GitHub...", Toast.LENGTH_SHORT).show()
+                    if (updateInProgress) {
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "Atualizacao ja em andamento...", Toast.LENGTH_SHORT).show()
+                        }
+                        return
                     }
-                    Thread { performApkUpdateCheck() }.start()
+                    updateInProgress = true
+                    runOnUiThread {
+                        try {
+                            try { updateDialog?.dismiss() } catch (_: Throwable) {}
+                            createUpdateDialog().show()
+                            updateDialogUi(null, "Consultando GitHub...", indeterminate = true)
+                            Thread { performApkUpdateCheck() }.start()
+                        } catch (t: Throwable) {
+                            updateInProgress = false
+                            Toast.makeText(this@MainActivity, "Erro ao abrir dialogo: ${t.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }, "Android")
 
@@ -148,8 +173,121 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun createUpdateDialog(): AlertDialog {
+        val density = resources.displayMetrics.density
+        val padH = (24 * density).toInt()
+        val padV = (16 * density).toInt()
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, padV)
+        }
+
+        updateStatusText = TextView(this).apply {
+            text = "Consultando GitHub..."
+            textSize = 14f
+        }
+
+        updateProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (16 * density).toInt()
+            }
+        }
+
+        layout.addView(updateStatusText)
+        layout.addView(updateProgressBar)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Atualizacao de APK")
+            .setView(layout)
+            .setCancelable(false)
+            .setPositiveButton("OK", null)
+
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            if (ok != null) {
+                ok.isEnabled = false
+                ok.setOnClickListener { dialog.dismiss() }
+            }
+        }
+        updateDialog = dialog
+        return dialog
+    }
+
+    private fun updateDialogUi(
+        percent: Int?,
+        message: String,
+        enableOk: Boolean = false,
+        indeterminate: Boolean = false
+    ) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val dialog = updateDialog ?: return@runOnUiThread
+            if (!dialog.isShowing) {
+                try {
+                    dialog.show()
+                } catch (_: Throwable) {
+                    return@runOnUiThread
+                }
+            }
+            updateStatusText?.text = message
+            updateProgressBar?.apply {
+                isIndeterminate = indeterminate
+                if (!indeterminate && percent != null) {
+                    progress = percent.coerceIn(0, 100)
+                }
+            }
+            val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            if (ok != null) {
+                ok.isEnabled = enableOk
+            }
+            if (enableOk) {
+                dialog.setCancelable(true)
+            }
+        }
+    }
+
+    private fun launchSystemInstaller(apkFile: File) {
+        runOnUiThread {
+            try {
+                val uri: Uri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                updateDialogUi(
+                    100,
+                    "Instalador do Android aberto.\nConfirme a instalacao na tela.",
+                    enableOk = true,
+                    indeterminate = false
+                )
+            } catch (t: Throwable) {
+                updateDialogUi(
+                    null,
+                    "Falha ao abrir instalador:\n${t.message ?: "Erro desconhecido"}",
+                    enableOk = true,
+                    indeterminate = false
+                )
+            }
+        }
+    }
+
     private fun performApkUpdateCheck() {
         try {
+            updateDialogUi(null, "Consultando GitHub (releases/latest)...", indeterminate = true)
+
             val apiUrl = URL("https://api.github.com/repos/fabinhojcr/bettercap/releases/latest")
             val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -161,9 +299,12 @@ class MainActivity : AppCompatActivity() {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
+            conn.disconnect()
+
             if (code !in 200..299) {
                 throw RuntimeException("GitHub API HTTP $code")
             }
+
             val json = JSONObject(body)
             val tagName = json.optString("tag_name", "")
             val releaseName = json.optString("name", "")
@@ -198,30 +339,27 @@ class MainActivity : AppCompatActivity() {
                 pInfo.versionCode.toLong()
             }
 
-            runOnUiThread {
-                Toast.makeText(
-                    this,
-                    "Instalado: $currentCode | GitHub: $remoteBuild\nRelease: $releaseName ($tagName)",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            updateDialogUi(
+                null,
+                "Instalado: build $currentCode\nGitHub: $remoteBuild ($releaseName)\nVerificando atualizacoes...",
+                indeterminate = true
+            )
 
             if (remoteBuild > 0L && remoteBuild <= currentCode) {
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Sem atualizacoes")
-                        .setMessage("Voce ja esta na versao mais recente.\nInstalado: build $currentCode\nGitHub: $remoteBuild ($releaseName)")
-                        .setPositiveButton("OK", null)
-                        .show()
-                }
+                updateDialogUi(
+                    100,
+                    "Sem atualizacoes.\nInstalado: build $currentCode\nGitHub: $remoteBuild ($releaseName)",
+                    enableOk = true,
+                    indeterminate = false
+                )
                 return
             }
 
-            runOnUiThread {
-                Toast.makeText(this, "Baixando $releaseName ($fileName)...", Toast.LENGTH_LONG).show()
-            }
+            updateDialogUi(0, "Baixando $releaseName ($fileName)...", indeterminate = true)
+
             val apkFile = File(filesDir, "update.apk")
             if (apkFile.exists()) apkFile.delete()
+
             val dlConn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "BettercapAndroidPort")
@@ -229,65 +367,114 @@ class MainActivity : AppCompatActivity() {
                 readTimeout = 120000
                 instanceFollowRedirects = true
             }
+
             dlConn.inputStream.use { inp ->
                 FileOutputStream(apkFile).use { out ->
+                    val totalBytes = dlConn.contentLengthLong
                     val buf = ByteArray(64 * 1024)
-                    var n: Int
-                    while (inp.read(buf).also { n = it } > 0) {
+                    var downloaded = 0L
+                    var lastUpdateTime = 0L
+                    var lastPercent = -1
+
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n <= 0) break
                         out.write(buf, 0, n)
+                        downloaded += n
+
+                        val now = System.currentTimeMillis()
+                        if (totalBytes > 0) {
+                            val percent = ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent && (now - lastUpdateTime >= 150 || percent == 100)) {
+                                lastPercent = percent
+                                lastUpdateTime = now
+                                val dlMb = downloaded / (1024.0 * 1024.0)
+                                val totMb = totalBytes / (1024.0 * 1024.0)
+                                val msg = String.format(
+                                    Locale.getDefault(),
+                                    "Baixando %s...\n%.1f MB / %.1f MB (%d%%)",
+                                    releaseName, dlMb, totMb, percent
+                                )
+                                updateDialogUi(percent, msg, indeterminate = false)
+                            }
+                        } else {
+                            if (now - lastUpdateTime >= 250) {
+                                lastUpdateTime = now
+                                val dlMb = downloaded / (1024.0 * 1024.0)
+                                val msg = String.format(
+                                    Locale.getDefault(),
+                                    "Baixando %s...\n%.1f MB baixados",
+                                    releaseName, dlMb
+                                )
+                                updateDialogUi(null, msg, indeterminate = true)
+                            }
+                        }
+                    }
+
+                    if (totalBytes > 0 && lastPercent < 100) {
+                        updateDialogUi(100, "Download concluido.", indeterminate = false)
                     }
                 }
             }
             dlConn.disconnect()
 
-            runOnUiThread {
-                Toast.makeText(this, "Download concluido. Instalando...", Toast.LENGTH_LONG).show()
-            }
+            updateDialogUi(
+                100,
+                "Download concluido.\nPreparando instalacao...",
+                enableOk = false,
+                indeterminate = false
+            )
 
             val rootOk = trySuCommand("id").ok
             if (rootOk) {
-                val res = trySuCommand("cp \"${apkFile.absolutePath}\" /data/local/tmp/update.apk && chmod 644 /data/local/tmp/update.apk && pm install -r /data/local/tmp/update.apk")
-                if (!res.ok) {
-                    runOnUiThread {
-                        AlertDialog.Builder(this)
-                            .setTitle("Falha ao instalar via root")
-                            .setMessage(res.output.trim())
-                            .setPositiveButton("OK", null)
-                            .show()
-                    }
+                updateDialogUi(
+                    null,
+                    "Instalando via root (pm install -r)...",
+                    enableOk = false,
+                    indeterminate = true
+                )
+                val res = trySuCommand(
+                    "cp \"${apkFile.absolutePath}\" /data/local/tmp/update.apk && " +
+                    "chmod 644 /data/local/tmp/update.apk && " +
+                    "pm install -r /data/local/tmp/update.apk"
+                )
+                if (res.ok) {
+                    val outTrim = res.output.trim()
+                    val extra = if (outTrim.isNotEmpty()) "\n$outTrim" else ""
+                    updateDialogUi(
+                        100,
+                        "Instalacao concluida via root!$extra\nFeche e abra o app para usar a nova versao.",
+                        enableOk = true,
+                        indeterminate = false
+                    )
+                } else {
+                    updateDialogUi(
+                        null,
+                        "Falha ao instalar via root:\n${res.output.trim().take(300)}\nAbrindo instalador do Android...",
+                        enableOk = false,
+                        indeterminate = false
+                    )
+                    launchSystemInstaller(apkFile)
                 }
             } else {
-                val uri: Uri = FileProvider.getUriForFile(
-                    this,
-                    "$packageName.fileprovider",
-                    apkFile
+                updateDialogUi(
+                    100,
+                    "Download concluido.\nAbrindo instalador do Android...",
+                    enableOk = false,
+                    indeterminate = false
                 )
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runOnUiThread {
-                    try {
-                        startActivity(intent)
-                    } catch (t: Throwable) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Falha ao abrir instalador")
-                            .setMessage(t.message ?: "Erro desconhecido")
-                            .setPositiveButton("OK", null)
-                            .show()
-                    }
-                }
+                launchSystemInstaller(apkFile)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Erro na atualizacao APK", t)
-            runOnUiThread {
-                AlertDialog.Builder(this)
-                    .setTitle("Erro ao verificar atualizacao")
-                    .setMessage(t.message ?: "Erro desconhecido")
-                    .setPositiveButton("OK", null)
-                    .show()
-            }
+            updateDialogUi(
+                null,
+                "Erro ao verificar/baixar atualizacao:\n${t.message ?: "Erro desconhecido"}",
+                enableOk = true,
+                indeterminate = false
+            )
+        } finally {
+            updateInProgress = false
         }
     }
 
@@ -353,6 +540,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try { updateDialog?.dismiss() } catch (_: Throwable) {}
         if (!isChangingConfigurations) {
             stopBettercap()
             try { previewServer?.stop() } catch (_: Throwable) {}
