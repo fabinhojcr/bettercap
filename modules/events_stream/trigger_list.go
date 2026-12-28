@@ -57,6 +57,12 @@ func (l *TriggerList) Add(tag string, command string) (error, string) {
 	return nil, id
 }
 
+func (l *TriggerList) Clear() {
+	l.Lock()
+	defer l.Unlock()
+	l.triggers = make(map[string]Trigger)
+}
+
 func (l *TriggerList) Del(id string) (err error) {
 	l.Lock()
 	defer l.Unlock()
