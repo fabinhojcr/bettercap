@@ -166,6 +166,7 @@ class MainActivity : AppCompatActivity() {
             }
             val json = JSONObject(body)
             val tagName = json.optString("tag_name", "")
+            val releaseName = json.optString("name", "")
             val assets = json.optJSONArray("assets")
             var downloadUrl = ""
             var fileName = ""
@@ -185,7 +186,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             val regex = Regex("(\\d+)")
-            val remoteBuild = regex.find(tagName)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val remoteBuildFromName = regex.find(releaseName)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val remoteBuildFromTag = regex.find(tagName)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            val remoteBuild = if (remoteBuildFromName > 0) remoteBuildFromName else remoteBuildFromTag
+
             val pInfo = packageManager.getPackageInfo(packageName, 0)
             val currentCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pInfo.longVersionCode
@@ -194,11 +198,19 @@ class MainActivity : AppCompatActivity() {
                 pInfo.versionCode.toLong()
             }
 
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    "Instalado: $currentCode | GitHub: $remoteBuild\nRelease: $releaseName ($tagName)",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
             if (remoteBuild > 0L && remoteBuild <= currentCode) {
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Sem atualizacoes")
-                        .setMessage("Voce ja esta na versao mais recente.\nInstalado: build $currentCode\nGitHub: $tagName")
+                        .setMessage("Voce ja esta na versao mais recente.\nInstalado: build $currentCode\nGitHub: $remoteBuild ($releaseName)")
                         .setPositiveButton("OK", null)
                         .show()
                 }
@@ -206,7 +218,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             runOnUiThread {
-                Toast.makeText(this, "Baixando $tagName ($fileName)...", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Baixando $releaseName ($fileName)...", Toast.LENGTH_LONG).show()
             }
             val apkFile = File(filesDir, "update.apk")
             if (apkFile.exists()) apkFile.delete()
@@ -519,13 +531,11 @@ class MainActivity : AppCompatActivity() {
                         a.setAttribute('data-state', 'off');
                         a.style.opacity = '0.45';
 
-                        // Remove textos/badges, mantendo apenas o icone no mesmo estilo
                         while (a.firstChild) a.removeChild(a.firstChild);
                         var icon = document.createElement('i');
                         icon.className = prefix + ' ' + b.icon;
                         a.appendChild(icon);
 
-                        // Remove badge do li, se o clone trouxe algum
                         var badge = li.querySelector('.badge');
                         if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
 
