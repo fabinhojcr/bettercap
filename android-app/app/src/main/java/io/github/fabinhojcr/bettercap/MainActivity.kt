@@ -432,72 +432,124 @@ class MainActivity : AppCompatActivity() {
                       .catch(function(e){ console.error('CMD erro: ' + e); });
                 }
 
+                function removeOldExtras() {
+                    var oldSpan = document.getElementById('bc-extra-buttons');
+                    if (oldSpan && oldSpan.parentNode) oldSpan.parentNode.removeChild(oldSpan);
+                    var oldLis = document.querySelectorAll('li[data-bc-extra="1"]');
+                    for (var k = 0; k < oldLis.length; k++) {
+                        if (oldLis[k].parentNode) oldLis[k].parentNode.removeChild(oldLis[k]);
+                    }
+                }
+
                 function addToolbarButtons() {
                     var header = document.querySelector('ui-main-header');
                     if (!header) return false;
-                    if (document.getElementById('bc-extra-buttons')) return true;
 
                     var navs = header.querySelectorAll('ul.navbar-nav');
                     var targetNav = null;
+                    var maxCount = 0;
                     for (var i = 0; i < navs.length; i++) {
-                        if (navs[i].textContent && (navs[i].textContent.indexOf('Advanced') !== -1 || navs[i].textContent.indexOf('Logout') !== -1)) {
+                        if (navs[i].children.length > maxCount) {
+                            maxCount = navs[i].children.length;
                             targetNav = navs[i];
+                        }
+                    }
+                    if (!targetNav) return false;
+
+                    if (document.getElementById('bc-btn-http-li')) return true;
+
+                    var firstIcon = targetNav.querySelector('i');
+                    var prefix = 'fa';
+                    if (firstIcon && firstIcon.className) {
+                        var cls = (' ' + firstIcon.className + ' ');
+                        if (cls.indexOf(' fas ') !== -1) prefix = 'fas';
+                        else if (cls.indexOf(' far ') !== -1) prefix = 'far';
+                        else if (cls.indexOf(' fa ') !== -1) prefix = 'fa';
+                    }
+
+                    var sampleLi = null;
+                    for (var s = 0; s < targetNav.children.length; s++) {
+                        var ch = targetNav.children[s];
+                        if (ch.tagName === 'LI' && ch.querySelector('a.nav-link')) {
+                            var txt = (ch.textContent || '').trim();
+                            if (txt !== 'Logout' && txt !== 'Advanced' && txt !== 'Caplets') {
+                                sampleLi = ch;
+                                break;
+                            }
+                        }
+                    }
+
+                    var btns = [
+                        { id: 'bc-btn-http',  icon: 'fa-exchange-alt', cmd: 'http.proxy', title: 'http.proxy on/off' },
+                        { id: 'bc-btn-sniff', icon: 'fa-eye',          cmd: 'net.sniff',  title: 'net.sniff on/off' },
+                        { id: 'bc-btn-arp',   icon: 'fa-crosshairs',   cmd: 'arp.spoof',  title: 'arp.spoof on/off' },
+                        { id: 'bc-btn-dns',   icon: 'fa-server',       cmd: 'dns.spoof',  title: 'dns.spoof on/off' }
+                    ];
+
+                    var logoutLi = null;
+                    for (var j = targetNav.children.length - 1; j >= 0; j--) {
+                        var c = targetNav.children[j];
+                        if (c.tagName === 'LI' && c.textContent && c.textContent.indexOf('Logout') !== -1) {
+                            logoutLi = c;
                             break;
                         }
                     }
-                    if (!targetNav && navs.length > 0) targetNav = navs[navs.length - 1];
-                    if (!targetNav) return false;
-
-                    var btns = [
-                        { id: 'bc-btn-http',   icon: 'fas fa-exchange-alt', text: 'HTTP',  cmd: 'http.proxy', title: 'Toggle http.proxy' },
-                        { id: 'bc-btn-sniff',  icon: 'fas fa-eye',          text: 'Sniff', cmd: 'net.sniff',  title: 'Toggle net.sniff' },
-                        { id: 'bc-btn-arp',    icon: 'fas fa-crosshairs',   text: 'ARP',   cmd: 'arp.spoof',  title: 'Toggle arp.spoof' },
-                        { id: 'bc-btn-dns',    icon: 'fas fa-globe',        text: 'DNS',   cmd: 'dns.spoof',  title: 'Toggle dns.spoof' }
-                    ];
-
-                    var wrapper = document.createElement('span');
-                    wrapper.id = 'bc-extra-buttons';
-                    wrapper.style.display = 'inline-flex';
 
                     btns.forEach(function(b) {
-                        var li = document.createElement('li');
-                        li.className = 'nav-item';
+                        var li;
+                        if (sampleLi) {
+                            li = sampleLi.cloneNode(true);
+                        } else {
+                            li = document.createElement('li');
+                            li.className = 'nav-item';
+                        }
                         li.id = b.id + '-li';
-                        var a = document.createElement('a');
-                        a.className = 'nav-link';
-                        a.href = '#';
+                        li.setAttribute('data-bc-extra', '1');
+                        li.style.cursor = 'pointer';
+
+                        var a = li.querySelector('a.nav-link');
+                        if (!a) {
+                            a = document.createElement('a');
+                            a.className = 'nav-link';
+                            li.appendChild(a);
+                        }
+                        a.removeAttribute('href');
+                        a.setAttribute('href', '#');
                         a.title = b.title;
                         a.setAttribute('data-state', 'off');
                         a.style.opacity = '0.45';
-                        a.innerHTML = '<i class="' + b.icon + '"></i><span class="nav-text">' + b.text + '</span>';
+
+                        // Remove textos/badges, mantendo apenas o icone no mesmo estilo
+                        while (a.firstChild) a.removeChild(a.firstChild);
+                        var icon = document.createElement('i');
+                        icon.className = prefix + ' ' + b.icon;
+                        a.appendChild(icon);
+
+                        // Remove badge do li, se o clone trouxe algum
+                        var badge = li.querySelector('.badge');
+                        if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+
                         a.addEventListener('click', function(e) {
                             e.preventDefault();
+                            e.stopPropagation();
                             var state = a.getAttribute('data-state') || 'off';
                             var next = (state === 'off') ? 'on' : 'off';
                             a.setAttribute('data-state', next);
                             a.style.opacity = (next === 'on') ? '1' : '0.45';
                             sendCommand(b.cmd + ' ' + next);
                         });
-                        li.appendChild(a);
-                        wrapper.appendChild(li);
+
+                        if (logoutLi && logoutLi.parentNode === targetNav) {
+                            targetNav.insertBefore(li, logoutLi);
+                        } else {
+                            targetNav.appendChild(li);
+                        }
                     });
 
-                    var logoutItem = null;
-                    for (var j = targetNav.children.length - 1; j >= 0; j--) {
-                        var child = targetNav.children[j];
-                        if (child.textContent && child.textContent.indexOf('Logout') !== -1) {
-                            logoutItem = child;
-                            break;
-                        }
-                    }
-                    if (logoutItem && logoutItem.parentNode === targetNav) {
-                        targetNav.insertBefore(wrapper, logoutItem);
-                    } else {
-                        targetNav.appendChild(wrapper);
-                    }
                     return true;
                 }
 
+                removeOldExtras();
                 var attempts = 0;
                 var timer = setInterval(function() {
                     if (addToolbarButtons()) {
