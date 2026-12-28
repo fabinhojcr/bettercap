@@ -417,6 +417,103 @@ class MainActivity : AppCompatActivity() {
                         return origFetch.apply(this, arguments);
                     };
                 }
+
+                function sendCommand(cmd) {
+                    var auth = 'Basic ' + btoa('user:pass');
+                    fetch('http://127.0.0.1:8081/api/session', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': auth
+                        },
+                        body: JSON.stringify({ cmd: cmd })
+                    }).then(function(r){ return r.text(); })
+                      .then(function(t){ console.log('CMD: ' + t); })
+                      .catch(function(e){ console.error('CMD erro: ' + e); });
+                }
+
+                function addToolbarButtons() {
+                    var header = document.querySelector('ui-main-header');
+                    if (!header) return false;
+                    if (document.getElementById('bc-extra-buttons')) return true;
+
+                    var navs = header.querySelectorAll('ul.navbar-nav');
+                    var targetNav = null;
+                    for (var i = 0; i < navs.length; i++) {
+                        if (navs[i].textContent && (navs[i].textContent.indexOf('Advanced') !== -1 || navs[i].textContent.indexOf('Logout') !== -1)) {
+                            targetNav = navs[i];
+                            break;
+                        }
+                    }
+                    if (!targetNav && navs.length > 0) targetNav = navs[navs.length - 1];
+                    if (!targetNav) return false;
+
+                    var btns = [
+                        { id: 'bc-btn-probe',  icon: 'fas fa-play',      text: 'Probe',  cmd: 'net.probe',    title: 'Toggle net.probe' },
+                        { id: 'bc-btn-sniff',  icon: 'fas fa-eye',       text: 'Sniff',  cmd: 'net.sniff',    title: 'Toggle net.sniff' },
+                        { id: 'bc-btn-arp',    icon: 'fas fa-crosshairs',text: 'ARP',    cmd: 'arp.spoof',    title: 'Toggle arp.spoof' },
+                        { id: 'bc-btn-events', icon: 'fas fa-bolt',      text: 'Events', cmd: 'events.stream', title: 'Toggle events.stream' }
+                    ];
+
+                    var wrapper = document.createElement('span');
+                    wrapper.id = 'bc-extra-buttons';
+                    wrapper.style.display = 'inline-flex';
+
+                    btns.forEach(function(b) {
+                        var li = document.createElement('li');
+                        li.className = 'nav-item';
+                        li.id = b.id + '-li';
+                        var a = document.createElement('a');
+                        a.className = 'nav-link';
+                        a.href = '#';
+                        a.title = b.title;
+                        a.setAttribute('data-state', 'off');
+                        a.style.opacity = '0.45';
+                        a.innerHTML = '<i class="' + b.icon + '"></i><span class="nav-text">' + b.text + '</span>';
+                        a.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            var state = a.getAttribute('data-state') || 'off';
+                            var next = (state === 'off') ? 'on' : 'off';
+                            a.setAttribute('data-state', next);
+                            a.style.opacity = (next === 'on') ? '1' : '0.45';
+                            sendCommand(b.cmd + ' ' + next);
+                        });
+                        li.appendChild(a);
+                        wrapper.appendChild(li);
+                    });
+
+                    var logoutItem = null;
+                    for (var j = targetNav.children.length - 1; j >= 0; j--) {
+                        var child = targetNav.children[j];
+                        if (child.textContent && child.textContent.indexOf('Logout') !== -1) {
+                            logoutItem = child;
+                            break;
+                        }
+                    }
+                    if (logoutItem && logoutItem.parentNode === targetNav) {
+                        targetNav.insertBefore(wrapper, logoutItem);
+                    } else {
+                        targetNav.appendChild(wrapper);
+                    }
+                    return true;
+                }
+
+                var attempts = 0;
+                var timer = setInterval(function() {
+                    if (addToolbarButtons()) {
+                        clearInterval(timer);
+                    } else {
+                        attempts++;
+                        if (attempts > 120) clearInterval(timer);
+                    }
+                }, 500);
+
+                if (window.MutationObserver) {
+                    var observer = new MutationObserver(function() {
+                        addToolbarButtons();
+                    });
+                    observer.observe(document.body, { childList: true, subtree: true });
+                }
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
