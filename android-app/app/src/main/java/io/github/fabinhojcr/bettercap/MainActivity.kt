@@ -584,7 +584,7 @@ class MainActivity : AppCompatActivity() {
                     btn.id='android-close-btn';
                     btn.textContent='\u2715';
                     btn.title='Fechar app';
-                    btn.style.cssText='position:fixed;top:12px;right:12px;z-index:2147483647;width:36px;height:36px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:18px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
+                    btn.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
                     btn.onclick=function(){ Android.closeApp(); };
                     document.body.appendChild(btn);
                 }
