@@ -632,12 +632,183 @@ class MainActivity : AppCompatActivity() {
                       .catch(function(e){ console.error('CMD erro: ' + e); });
                 }
 
+                function injectStyle() {
+                    if (document.getElementById('bc-extra-style')) return;
+                    var st = document.createElement('style');
+                    st.id = 'bc-extra-style';
+                    st.textContent = '.bc-extra-on { color: #4da6ff !important; } .bc-extra-on i { color: #4da6ff !important; }';
+                    document.head.appendChild(st);
+                }
+
                 function removeOldExtras() {
                     var oldSpan = document.getElementById('bc-extra-buttons');
                     if (oldSpan && oldSpan.parentNode) oldSpan.parentNode.removeChild(oldSpan);
-                    var oldLis = document.querySelectorAll('li[data-bc-extra="1"]');
-                    for (var k = 0; k < oldLis.length; k++) {
-                        if (oldLis[k].parentNode) oldLis[k].parentNode.removeChild(oldLis[k]);
+                    var olds = document.querySelectorAll('li[data-bc-extra]');
+                    for (var i = 0; i < olds.length; i++) {
+                        if (olds[i].getAttribute('data-bc-extra') !== 'v2') {
+                            if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
+                        }
+                    }
+                }
+
+                function findTargetNav(header) {
+                    var navs = header.querySelectorAll('ul.navbar-nav');
+                    var best = null;
+                    for (var i = 0; i < navs.length; i++) {
+                        if ((navs[i].textContent || '').indexOf('Advanced') !== -1) {
+                            return navs[i];
+                        }
+                        if (!best || navs[i].querySelectorAll('li').length > best.querySelectorAll('li').length) {
+                            best = navs[i];
+                        }
+                    }
+                    return best;
+                }
+
+                function findAdvancedLi(nav) {
+                    var lis = nav.querySelectorAll('li');
+                    for (var i = 0; i < lis.length; i++) {
+                        var t = (lis[i].textContent || '').trim();
+                        if (t.indexOf('Advanced') !== -1) return lis[i];
+                    }
+                    return null;
+                }
+
+                function getLiLabel(li) {
+                    var a = li.querySelector('a') || li;
+                    var nt = a.querySelector('.nav-text');
+                    if (nt) return (nt.textContent || '').trim();
+                    var spans = a.querySelectorAll('span');
+                    for (var i = 0; i < spans.length; i++) {
+                        var sp = spans[i];
+                        if (sp.className && String(sp.className).indexOf('badge') !== -1) continue;
+                        if (sp.querySelector('i')) continue;
+                        var t = (sp.textContent || '').trim();
+                        if (t) return t;
+                    }
+                    var clone = li.cloneNode(true);
+                    var badges = clone.querySelectorAll('.badge, .badge-pill, [class*="badge"]');
+                    for (var b = 0; b < badges.length; b++) {
+                        if (badges[b].parentNode) badges[b].parentNode.removeChild(badges[b]);
+                    }
+                    var icons = clone.querySelectorAll('i');
+                    for (var j = 0; j < icons.length; j++) {
+                        if (icons[j].parentNode) icons[j].parentNode.removeChild(icons[j]);
+                    }
+                    return (clone.textContent || '').trim();
+                }
+
+                function findSampleLi(nav, advancedLi) {
+                    var preferred = ['Events', 'LAN', 'Caplets', 'GPS', 'CAN', 'WiFi'];
+                    var lis = nav.querySelectorAll('li');
+                    for (var p = 0; p < preferred.length; p++) {
+                        for (var i = 0; i < lis.length; i++) {
+                            if (lis[i] === advancedLi) continue;
+                            if (getLiLabel(lis[i]) === preferred[p] && lis[i].querySelector('a')) {
+                                return lis[i];
+                            }
+                        }
+                    }
+                    for (var j = 0; j < lis.length; j++) {
+                        if (lis[j] === advancedLi) continue;
+                        var txt = getLiLabel(lis[j]);
+                        if (txt && txt !== 'Advanced' && txt !== 'Logout' && lis[j].querySelector('a')) {
+                            return lis[j];
+                        }
+                    }
+                    return null;
+                }
+
+                function iconPrefixFrom(iconEl) {
+                    var prefix = 'fa';
+                    if (!iconEl || !iconEl.className) return prefix;
+                    var cls = ' ' + iconEl.className + ' ';
+                    if (cls.indexOf(' fa-solid ') !== -1) return 'fa-solid';
+                    if (cls.indexOf(' fa-regular ') !== -1) return 'fa-regular';
+                    if (cls.indexOf(' fa-brands ') !== -1) return 'fa-brands';
+                    if (cls.indexOf(' fas ') !== -1) return 'fas';
+                    if (cls.indexOf(' far ') !== -1) return 'far';
+                    if (cls.indexOf(' fab ') !== -1) return 'fab';
+                    if (cls.indexOf(' fal ') !== -1) return 'fal';
+                    if (cls.indexOf(' fa ') !== -1) return 'fa';
+                    if (cls.indexOf('fas') !== -1) return 'fas';
+                    if (cls.indexOf('far') !== -1) return 'far';
+                    if (cls.indexOf('fa-') !== -1) return 'fa';
+                    return prefix;
+                }
+
+                function replaceIcon(a, prefix, iconClass) {
+                    var icon = a.querySelector('i');
+                    if (!icon) {
+                        icon = document.createElement('i');
+                        a.insertBefore(icon, a.firstChild);
+                    }
+                    var keep = [];
+                    var classes = (icon.className || '').split(/\s+/);
+                    for (var i = 0; i < classes.length; i++) {
+                        var c = classes[i];
+                        if (!c) continue;
+                        if (c === 'fa' || c === 'fas' || c === 'far' || c === 'fal' || c === 'fab' ||
+                            c === 'fa-solid' || c === 'fa-regular' || c === 'fa-brands' ||
+                            c === 'fa-light' || c === 'fa-thin' || c === 'fa-duotone') continue;
+                        if (c === 'fa-fw' || c === 'fa-2x' || c === 'fa-3x' || c === 'fa-4x' || c === 'fa-5x' ||
+                            c === 'fa-spin' || c === 'fa-pulse' || c === 'fa-border' || c === 'fa-inverse' ||
+                            c === 'fa-stack' || c === 'fa-li' || c === 'fa-ul' ||
+                            c.indexOf('fa-rotate-') === 0 || c.indexOf('fa-flip-') === 0 || c.indexOf('fa-pull-') === 0) {
+                            keep.push(c);
+                        } else if (c.indexOf('fa-') === 0) {
+                            // descarta o glifo antigo
+                        } else {
+                            keep.push(c);
+                        }
+                    }
+                    icon.className = [prefix, iconClass].concat(keep).join(' ');
+                }
+
+                function replaceLabel(a, text) {
+                    var labels = a.querySelectorAll('.nav-text');
+                    var label = labels.length > 0 ? labels[0] : null;
+                    if (!label) {
+                        var spans = a.querySelectorAll('span');
+                        for (var i = 0; i < spans.length; i++) {
+                            var sp = spans[i];
+                            if (sp.className && String(sp.className).indexOf('badge') !== -1) continue;
+                            if (sp.querySelector('i')) continue;
+                            if ((sp.textContent || '').trim().length > 0) {
+                                label = sp;
+                                break;
+                            }
+                        }
+                    }
+                    if (!label) {
+                        var divs = a.querySelectorAll('div');
+                        for (var d = 0; d < divs.length; d++) {
+                            if ((divs[d].textContent || '').trim().length > 0) {
+                                label = divs[d];
+                                break;
+                            }
+                        }
+                    }
+                    if (!label) {
+                        label = document.createElement('span');
+                        label.className = 'nav-text';
+                        a.appendChild(label);
+                        var childNodes = Array.prototype.slice.call(a.childNodes);
+                        for (var c = 0; c < childNodes.length; c++) {
+                            var node = childNodes[c];
+                            if (node.nodeType === 3 && node.nodeValue && node.nodeValue.trim().length > 0) {
+                                a.removeChild(node);
+                            }
+                        }
+                    }
+                    label.textContent = text;
+                    label.style.display = '';
+                }
+
+                function removeBadges(li) {
+                    var badges = li.querySelectorAll('.badge, .badge-pill, [class*="badge"]');
+                    for (var i = 0; i < badges.length; i++) {
+                        if (badges[i].parentNode) badges[i].parentNode.removeChild(badges[i]);
                     }
                 }
 
@@ -645,108 +816,86 @@ class MainActivity : AppCompatActivity() {
                     var header = document.querySelector('ui-main-header');
                     if (!header) return false;
 
-                    var navs = header.querySelectorAll('ul.navbar-nav');
-                    var targetNav = null;
-                    var maxCount = 0;
-                    for (var i = 0; i < navs.length; i++) {
-                        if (navs[i].children.length > maxCount) {
-                            maxCount = navs[i].children.length;
-                            targetNav = navs[i];
-                        }
-                    }
+                    var targetNav = findTargetNav(header);
                     if (!targetNav) return false;
 
-                    if (document.getElementById('bc-btn-http-li')) return true;
+                    var advancedLi = findAdvancedLi(targetNav);
+                    if (!advancedLi) return false;
 
-                    var firstIcon = targetNav.querySelector('i');
-                    var prefix = 'fa';
-                    if (firstIcon && firstIcon.className) {
-                        var cls = (' ' + firstIcon.className + ' ');
-                        if (cls.indexOf(' fas ') !== -1) prefix = 'fas';
-                        else if (cls.indexOf(' far ') !== -1) prefix = 'far';
-                        else if (cls.indexOf(' fa ') !== -1) prefix = 'fa';
-                    }
-
-                    var sampleLi = null;
-                    for (var s = 0; s < targetNav.children.length; s++) {
-                        var ch = targetNav.children[s];
-                        if (ch.tagName === 'LI' && ch.querySelector('a.nav-link')) {
-                            var txt = (ch.textContent || '').trim();
-                            if (txt !== 'Logout' && txt !== 'Advanced' && txt !== 'Caplets') {
-                                sampleLi = ch;
-                                break;
-                            }
-                        }
-                    }
-
-                    var btns = [
-                        { id: 'bc-btn-http',  icon: 'fa-exchange-alt', cmd: 'http.proxy', title: 'http.proxy on/off' },
-                        { id: 'bc-btn-sniff', icon: 'fa-eye',          cmd: 'net.sniff',  title: 'net.sniff on/off' },
-                        { id: 'bc-btn-arp',   icon: 'fa-crosshairs',   cmd: 'arp.spoof',  title: 'arp.spoof on/off' },
-                        { id: 'bc-btn-dns',   icon: 'fa-server',       cmd: 'dns.spoof',  title: 'dns.spoof on/off' }
-                    ];
-
-                    var logoutLi = null;
-                    for (var j = targetNav.children.length - 1; j >= 0; j--) {
-                        var c = targetNav.children[j];
-                        if (c.tagName === 'LI' && c.textContent && c.textContent.indexOf('Logout') !== -1) {
-                            logoutLi = c;
+                    var existing = ['bc-btn-http-li','bc-btn-sniff-li','bc-btn-arp-li','bc-btn-dns-li'];
+                    var allPresent = true;
+                    for (var e = 0; e < existing.length; e++) {
+                        var el = document.getElementById(existing[e]);
+                        if (!el || el.getAttribute('data-bc-extra') !== 'v2' || el.parentNode !== targetNav) {
+                            allPresent = false;
                             break;
                         }
                     }
+                    if (allPresent) return true;
 
-                    btns.forEach(function(b) {
-                        var li;
-                        if (sampleLi) {
-                            li = sampleLi.cloneNode(true);
-                        } else {
-                            li = document.createElement('li');
-                            li.className = 'nav-item';
-                        }
-                        li.id = b.id + '-li';
-                        li.setAttribute('data-bc-extra', '1');
+                    removeOldExtras();
+                    for (var e2 = 0; e2 < existing.length; e2++) {
+                        var oldEl = document.getElementById(existing[e2]);
+                        if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+                    }
+
+                    var sampleLi = findSampleLi(targetNav, advancedLi);
+                    if (!sampleLi) return false;
+                    var sampleIcon = sampleLi.querySelector('i');
+                    var prefix = iconPrefixFrom(sampleIcon);
+
+                    var btns = [
+                        { id: 'bc-btn-http-li',  icon: 'fa-exchange-alt', text: 'HTTP',  cmd: 'http.proxy', title: 'http.proxy on/off' },
+                        { id: 'bc-btn-sniff-li', icon: 'fa-eye',          text: 'Sniff', cmd: 'net.sniff',  title: 'net.sniff on/off' },
+                        { id: 'bc-btn-arp-li',   icon: 'fa-crosshairs',   text: 'ARP',   cmd: 'arp.spoof',  title: 'arp.spoof on/off' },
+                        { id: 'bc-btn-dns-li',   icon: 'fa-server',       text: 'DNS',   cmd: 'dns.spoof',  title: 'dns.spoof on/off' }
+                    ];
+
+                    for (var b = 0; b < btns.length; b++) {
+                        var def = btns[b];
+                        var li = sampleLi.cloneNode(true);
+                        li.id = def.id;
+                        li.setAttribute('data-bc-extra', 'v2');
                         li.style.cursor = 'pointer';
+                        removeBadges(li);
 
-                        var a = li.querySelector('a.nav-link');
+                        var a = li.querySelector('a');
                         if (!a) {
                             a = document.createElement('a');
                             a.className = 'nav-link';
                             li.appendChild(a);
                         }
-                        a.removeAttribute('href');
                         a.setAttribute('href', '#');
-                        a.title = b.title;
+                        a.title = def.title;
                         a.setAttribute('data-state', 'off');
-                        a.style.opacity = '0.45';
+                        if (a.classList) a.classList.remove('active');
 
-                        while (a.firstChild) a.removeChild(a.firstChild);
-                        var icon = document.createElement('i');
-                        icon.className = prefix + ' ' + b.icon;
-                        a.appendChild(icon);
+                        replaceIcon(a, prefix, def.icon);
+                        replaceLabel(a, def.text);
 
-                        var badge = li.querySelector('.badge');
-                        if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+                        a.onclick = null;
+                        (function(anchor, cmd){
+                            anchor.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                var state = anchor.getAttribute('data-state') || 'off';
+                                var next = (state === 'off') ? 'on' : 'off';
+                                anchor.setAttribute('data-state', next);
+                                if (next === 'on') {
+                                    if (anchor.classList) anchor.classList.add('bc-extra-on');
+                                } else {
+                                    if (anchor.classList) anchor.classList.remove('bc-extra-on');
+                                }
+                                sendCommand(cmd + ' ' + next);
+                            });
+                        })(a, def.cmd);
 
-                        a.addEventListener('click', function(e) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            var state = a.getAttribute('data-state') || 'off';
-                            var next = (state === 'off') ? 'on' : 'off';
-                            a.setAttribute('data-state', next);
-                            a.style.opacity = (next === 'on') ? '1' : '0.45';
-                            sendCommand(b.cmd + ' ' + next);
-                        });
-
-                        if (logoutLi && logoutLi.parentNode === targetNav) {
-                            targetNav.insertBefore(li, logoutLi);
-                        } else {
-                            targetNav.appendChild(li);
-                        }
-                    });
-
+                        targetNav.insertBefore(li, advancedLi);
+                    }
                     return true;
                 }
 
+                injectStyle();
                 removeOldExtras();
                 var attempts = 0;
                 var timer = setInterval(function() {
