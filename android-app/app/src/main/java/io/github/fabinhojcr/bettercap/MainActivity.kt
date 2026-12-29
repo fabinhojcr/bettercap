@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
@@ -45,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private var updateStatusText: TextView? = null
     private var updateProgressBar: ProgressBar? = null
     @Volatile private var updateInProgress = false
+    private var hooksInjected = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +60,10 @@ class MainActivity : AppCompatActivity() {
             settings.allowContentAccess = false
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             settings.mediaPlaybackRequiresUserGesture = false
+
+            isFocusable = true
+            isFocusableInTouchMode = true
+            requestFocus(View.FOCUS_DOWN)
 
             addJavascriptInterface(object {
                 @JavascriptInterface
@@ -105,7 +111,8 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     Log.i(TAG, "Pagina carregada: " + url)
-                    if (url != null && url.startsWith("http://127.0.0.1:$UI_PORT")) {
+                    if (url != null && url.startsWith("http://127.0.0.1:$UI_PORT") && !hooksInjected) {
+                        hooksInjected = true
                         injectHydraHooks()
                     }
                 }
@@ -1010,14 +1017,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     ensureAllLabels();
                 }, 500);
-
-                if (window.MutationObserver) {
-                    var observer = new MutationObserver(function() {
-                        addToolbarButtons();
-                        ensureAllLabels();
-                    });
-                    observer.observe(document.body, { childList: true, subtree: true });
-                }
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
