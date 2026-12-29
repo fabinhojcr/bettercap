@@ -636,7 +636,25 @@ class MainActivity : AppCompatActivity() {
                     if (document.getElementById('bc-extra-style')) return;
                     var st = document.createElement('style');
                     st.id = 'bc-extra-style';
-                    st.textContent = '.bc-extra-on { color: #4da6ff !important; } .bc-extra-on i { color: #4da6ff !important; }';
+                    st.textContent =
+                        '.bc-extra-on { color: #4da6ff !important; } ' +
+                        '.bc-extra-on i { color: #4da6ff !important; } ' +
+                        'ui-main-header ul.navbar-nav { flex-wrap: wrap !important; } ' +
+                        'ui-main-header ul.navbar-nav li.nav-item { position: relative !important; } ' +
+                        'ui-main-header ul.navbar-nav li.nav-item > a.nav-link { ' +
+                        '  display: flex !important; flex-direction: column !important; ' +
+                        '  align-items: center !important; justify-content: flex-start !important; ' +
+                        '  text-align: center !important; padding: 4px 5px !important; ' +
+                        '  min-width: 50px !important; height: auto !important; line-height: 1.15 !important; ' +
+                        '} ' +
+                        'ui-main-header ul.navbar-nav li.nav-item > a.nav-link > i { ' +
+                        '  margin: 0 0 3px 0 !important; font-size: 18px !important; display: inline-block !important; ' +
+                        '} ' +
+                        'ui-main-header ul.navbar-nav li.nav-item > a.nav-link .nav-text { ' +
+                        '  display: block !important; visibility: visible !important; opacity: 1 !important; ' +
+                        '  font-size: 10px !important; line-height: 1.1 !important; color: inherit !important; ' +
+                        '  margin: 0 !important; padding: 0 !important; white-space: nowrap !important; ' +
+                        '}';
                     document.head.appendChild(st);
                 }
 
@@ -655,7 +673,9 @@ class MainActivity : AppCompatActivity() {
                     var navs = header.querySelectorAll('ul.navbar-nav');
                     var best = null;
                     for (var i = 0; i < navs.length; i++) {
-                        if ((navs[i].textContent || '').indexOf('Advanced') !== -1) {
+                        if ((navs[i].textContent || '').indexOf('Advanced') !== -1 ||
+                            (navs[i].innerHTML || '').indexOf('fa-cogs') !== -1 ||
+                            (navs[i].innerHTML || '').indexOf('fa-cog') !== -1) {
                             return navs[i];
                         }
                         if (!best || navs[i].querySelectorAll('li').length > best.querySelectorAll('li').length) {
@@ -669,7 +689,8 @@ class MainActivity : AppCompatActivity() {
                     var lis = nav.querySelectorAll('li');
                     for (var i = 0; i < lis.length; i++) {
                         var t = (lis[i].textContent || '').trim();
-                        if (t.indexOf('Advanced') !== -1) return lis[i];
+                        var html = lis[i].innerHTML || '';
+                        if (t.indexOf('Advanced') !== -1 || html.indexOf('fa-cog') !== -1) return lis[i];
                     }
                     return null;
                 }
@@ -677,7 +698,7 @@ class MainActivity : AppCompatActivity() {
                 function getLiLabel(li) {
                     var a = li.querySelector('a') || li;
                     var nt = a.querySelector('.nav-text');
-                    if (nt) return (nt.textContent || '').trim();
+                    if (nt && (nt.textContent || '').trim().length > 0) return (nt.textContent || '').trim();
                     var spans = a.querySelectorAll('span');
                     for (var i = 0; i < spans.length; i++) {
                         var sp = spans[i];
@@ -712,7 +733,11 @@ class MainActivity : AppCompatActivity() {
                     for (var j = 0; j < lis.length; j++) {
                         if (lis[j] === advancedLi) continue;
                         var txt = getLiLabel(lis[j]);
-                        if (txt && txt !== 'Advanced' && txt !== 'Logout' && lis[j].querySelector('a')) {
+                        var html = lis[j].innerHTML || '';
+                        if (lis[j].querySelector('a') && txt !== 'Advanced' && txt !== 'Logout') {
+                            return lis[j];
+                        }
+                        if (lis[j].querySelector('a') && html.indexOf('fa-') !== -1 && html.indexOf('fa-cog') === -1 && html.indexOf('fa-sign-out') === -1) {
                             return lis[j];
                         }
                     }
@@ -801,14 +826,86 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    label.className = (label.className ? label.className + ' ' : '') + 'nav-text';
                     label.textContent = text;
-                    label.style.display = '';
+                    label.style.display = 'block';
                 }
 
                 function removeBadges(li) {
                     var badges = li.querySelectorAll('.badge, .badge-pill, [class*="badge"]');
                     for (var i = 0; i < badges.length; i++) {
                         if (badges[i].parentNode) badges[i].parentNode.removeChild(badges[i]);
+                    }
+                }
+
+                var nativeLabelMap = {
+                    'fa-terminal': 'Events',
+                    'fa-sitemap': 'LAN',
+                    'fa-network-wired': 'LAN',
+                    'fa-wifi': 'WiFi',
+                    'fa-bluetooth': 'BLE',
+                    'fa-bluetooth-b': 'BLE',
+                    'fa-keyboard': 'HID',
+                    'fa-car': 'CAN',
+                    'fa-globe': 'GPS',
+                    'fa-satellite': 'GPS',
+                    'fa-scroll': 'Caplets',
+                    'fa-file': 'Caplets',
+                    'fa-file-alt': 'Caplets',
+                    'fa-cogs': 'Advanced',
+                    'fa-cog': 'Advanced',
+                    'fa-sign-out-alt': 'Logout',
+                    'fa-sign-out': 'Logout'
+                };
+
+                function labelFromIcon(li) {
+                    var icon = li.querySelector('i');
+                    if (!icon) return '';
+                    var classes = (icon.className || '').split(/\s+/);
+                    for (var i = 0; i < classes.length; i++) {
+                        var c = classes[i];
+                        if (nativeLabelMap[c]) return nativeLabelMap[c];
+                        for (var key in nativeLabelMap) {
+                            if (c.indexOf(key) === 0) return nativeLabelMap[key];
+                        }
+                    }
+                    return '';
+                }
+
+                function ensureAllLabels() {
+                    var header = document.querySelector('ui-main-header');
+                    if (!header) return;
+                    var items = header.querySelectorAll('ul.navbar-nav li.nav-item');
+                    for (var i = 0; i < items.length; i++) {
+                        var li = items[i];
+                        var a = li.querySelector('a.nav-link') || li.querySelector('a');
+                        if (!a) continue;
+                        var existing = a.querySelector('.nav-text');
+                        var text = '';
+                        if (li.id === 'bc-btn-http-li') text = 'HTTP';
+                        else if (li.id === 'bc-btn-sniff-li') text = 'Sniff';
+                        else if (li.id === 'bc-btn-arp-li') text = 'ARP';
+                        else if (li.id === 'bc-btn-dns-li') text = 'DNS';
+                        else if (li.getAttribute('data-bc-label')) text = li.getAttribute('data-bc-label');
+                        else if (existing && (existing.textContent || '').trim().length > 0) text = (existing.textContent || '').trim();
+                        else text = labelFromIcon(li);
+
+                        if (!text) {
+                            var clone = li.cloneNode(true);
+                            var badges = clone.querySelectorAll('.badge, .badge-pill, [class*="badge"]');
+                            for (var b = 0; b < badges.length; b++) {
+                                if (badges[b].parentNode) badges[b].parentNode.removeChild(badges[b]);
+                            }
+                            var icons = clone.querySelectorAll('i');
+                            for (var j = 0; j < icons.length; j++) {
+                                if (icons[j].parentNode) icons[j].parentNode.removeChild(icons[j]);
+                            }
+                            text = (clone.textContent || '').trim();
+                        }
+
+                        if (text) {
+                            replaceLabel(a, text);
+                        }
                     }
                 }
 
@@ -831,7 +928,10 @@ class MainActivity : AppCompatActivity() {
                             break;
                         }
                     }
-                    if (allPresent) return true;
+                    if (allPresent) {
+                        ensureAllLabels();
+                        return true;
+                    }
 
                     removeOldExtras();
                     for (var e2 = 0; e2 < existing.length; e2++) {
@@ -856,6 +956,7 @@ class MainActivity : AppCompatActivity() {
                         var li = sampleLi.cloneNode(true);
                         li.id = def.id;
                         li.setAttribute('data-bc-extra', 'v2');
+                        li.setAttribute('data-bc-label', def.text);
                         li.style.cursor = 'pointer';
                         removeBadges(li);
 
@@ -892,6 +993,8 @@ class MainActivity : AppCompatActivity() {
 
                         targetNav.insertBefore(li, advancedLi);
                     }
+
+                    ensureAllLabels();
                     return true;
                 }
 
@@ -905,11 +1008,13 @@ class MainActivity : AppCompatActivity() {
                         attempts++;
                         if (attempts > 120) clearInterval(timer);
                     }
+                    ensureAllLabels();
                 }, 500);
 
                 if (window.MutationObserver) {
                     var observer = new MutationObserver(function() {
                         addToolbarButtons();
+                        ensureAllLabels();
                     });
                     observer.observe(document.body, { childList: true, subtree: true });
                 }
