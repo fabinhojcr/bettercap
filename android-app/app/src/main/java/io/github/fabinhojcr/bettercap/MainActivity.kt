@@ -1145,6 +1145,7 @@ class MainActivity : AppCompatActivity() {
             "set http.server.address 127.0.0.1\n" +
             "set http.server.port $UI_PORT\n" +
             "set http.server.path /data/local/tmp/ui\n" +
+            "set net.show.sort ip asc\n" +
             "set https.server.certificate /data/local/tmp/bettercap-httpd.cert.pem\n" +
             "set https.server.key /data/local/tmp/bettercap-httpd.key.pem\n" +
             "set https.proxy.certificate /data/local/tmp/bettercap-ca.cert.pem\n" +
