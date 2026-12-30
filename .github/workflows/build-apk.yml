@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
-          cache: true
+          cache: false
 
       - uses: actions/setup-java@v4
         with:
@@ -46,6 +46,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-disabled: true
 
       - name: Install system deps
         run: sudo apt-get update -qq && sudo apt-get install -y -qq wget unzip flex bison curl bzip2
@@ -77,6 +78,7 @@ jobs:
         with:
           name: bettercap-android-arm64
           path: out/bettercap-android-arm64-release.apk
+          retention-days: 1
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
