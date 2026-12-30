@@ -670,7 +670,7 @@ class MainActivity : AppCompatActivity() {
                     if (oldSpan && oldSpan.parentNode) oldSpan.parentNode.removeChild(oldSpan);
                     var olds = document.querySelectorAll('li[data-bc-extra]');
                     for (var i = 0; i < olds.length; i++) {
-                        if (olds[i].getAttribute('data-bc-extra') !== 'v2') {
+                        if (olds[i].getAttribute('data-bc-extra') !== 'v3') {
                             if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
                         }
                     }
@@ -893,6 +893,9 @@ class MainActivity : AppCompatActivity() {
                         else if (li.id === 'bc-btn-sniff-li') text = 'Sniff';
                         else if (li.id === 'bc-btn-arp-li') text = 'ARP';
                         else if (li.id === 'bc-btn-dns-li') text = 'DNS';
+                        else if (li.id === 'bc-btn-https-li') text = 'HTTPS';
+                        else if (li.id === 'bc-btn-any-li') text = 'Any';
+                        else if (li.id === 'bc-btn-tcp-li') text = 'TCP';
                         else if (li.getAttribute('data-bc-label')) text = li.getAttribute('data-bc-label');
                         else if (existing && (existing.textContent || '').trim().length > 0) text = (existing.textContent || '').trim();
                         else text = labelFromIcon(li);
@@ -926,11 +929,19 @@ class MainActivity : AppCompatActivity() {
                     var advancedLi = findAdvancedLi(targetNav);
                     if (!advancedLi) return false;
 
-                    var existing = ['bc-btn-http-li','bc-btn-sniff-li','bc-btn-arp-li','bc-btn-dns-li'];
+                    var existing = [
+                        'bc-btn-http-li',
+                        'bc-btn-sniff-li',
+                        'bc-btn-arp-li',
+                        'bc-btn-dns-li',
+                        'bc-btn-https-li',
+                        'bc-btn-any-li',
+                        'bc-btn-tcp-li'
+                    ];
                     var allPresent = true;
                     for (var e = 0; e < existing.length; e++) {
                         var el = document.getElementById(existing[e]);
-                        if (!el || el.getAttribute('data-bc-extra') !== 'v2' || el.parentNode !== targetNav) {
+                        if (!el || el.getAttribute('data-bc-extra') !== 'v3' || el.parentNode !== targetNav) {
                             allPresent = false;
                             break;
                         }
@@ -952,17 +963,20 @@ class MainActivity : AppCompatActivity() {
                     var prefix = iconPrefixFrom(sampleIcon);
 
                     var btns = [
-                        { id: 'bc-btn-http-li',  icon: 'fa-exchange-alt', text: 'HTTP',  cmd: 'http.proxy', title: 'http.proxy on/off' },
-                        { id: 'bc-btn-sniff-li', icon: 'fa-eye',          text: 'Sniff', cmd: 'net.sniff',  title: 'net.sniff on/off' },
-                        { id: 'bc-btn-arp-li',   icon: 'fa-crosshairs',   text: 'ARP',   cmd: 'arp.spoof',  title: 'arp.spoof on/off' },
-                        { id: 'bc-btn-dns-li',   icon: 'fa-server',       text: 'DNS',   cmd: 'dns.spoof',  title: 'dns.spoof on/off' }
+                        { id: 'bc-btn-http-li',  icon: 'fa-exchange-alt', text: 'HTTP',  cmd: 'http.proxy',  title: 'http.proxy on/off' },
+                        { id: 'bc-btn-sniff-li', icon: 'fa-eye',          text: 'Sniff', cmd: 'net.sniff',   title: 'net.sniff on/off' },
+                        { id: 'bc-btn-arp-li',   icon: 'fa-crosshairs',   text: 'ARP',   cmd: 'arp.spoof',   title: 'arp.spoof on/off' },
+                        { id: 'bc-btn-dns-li',   icon: 'fa-server',       text: 'DNS',   cmd: 'dns.spoof',   title: 'dns.spoof on/off' },
+                        { id: 'bc-btn-https-li', icon: 'fa-lock',         text: 'HTTPS', cmd: 'https.proxy', title: 'https.proxy on/off' },
+                        { id: 'bc-btn-any-li',   icon: 'fa-random',       text: 'Any',   cmd: 'any.proxy',   title: 'any.proxy on/off' },
+                        { id: 'bc-btn-tcp-li',   icon: 'fa-plug',         text: 'TCP',   cmd: 'tcp.proxy',   title: 'tcp.proxy on/off' }
                     ];
 
                     for (var b = 0; b < btns.length; b++) {
                         var def = btns[b];
                         var li = sampleLi.cloneNode(true);
                         li.id = def.id;
-                        li.setAttribute('data-bc-extra', 'v2');
+                        li.setAttribute('data-bc-extra', 'v3');
                         li.setAttribute('data-bc-label', def.text);
                         li.style.cursor = 'pointer';
                         removeBadges(li);
