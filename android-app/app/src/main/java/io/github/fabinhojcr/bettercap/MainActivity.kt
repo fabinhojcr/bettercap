@@ -531,6 +531,7 @@ class MainActivity : AppCompatActivity() {
                 "echo '--- uname ---'; uname -a; " +
                 "echo '--- mount local/tmp ---'; mount | grep local/tmp; " +
                 "echo '--- ls bettercap ---'; ls -la /data/local/tmp/bettercap 2>&1; " +
+                "echo '--- ls replace.js ---'; ls -la /data/local/tmp/replace.js 2>&1; " +
                 "echo '--- bettercap -version ---'; /data/local/tmp/bettercap -version 2>&1; " +
                 "echo '--- ps ---'; ps -A | grep bettercap 2>&1 || echo sem_processo; " +
                 "echo '--- log tail ---'; tail -n 40 /data/local/tmp/bettercap.log 2>&1 || echo sem_log"
@@ -670,7 +671,7 @@ class MainActivity : AppCompatActivity() {
                     if (oldSpan && oldSpan.parentNode) oldSpan.parentNode.removeChild(oldSpan);
                     var olds = document.querySelectorAll('li[data-bc-extra]');
                     for (var i = 0; i < olds.length; i++) {
-                        if (olds[i].getAttribute('data-bc-extra') !== 'v3') {
+                        if (olds[i].getAttribute('data-bc-extra') !== 'v5') {
                             if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
                         }
                     }
@@ -896,6 +897,7 @@ class MainActivity : AppCompatActivity() {
                         else if (li.id === 'bc-btn-https-li') text = 'HTTPS';
                         else if (li.id === 'bc-btn-any-li') text = 'Any';
                         else if (li.id === 'bc-btn-tcp-li') text = 'TCP';
+                        else if (li.id === 'bc-btn-replace-li') text = 'Replace';
                         else if (li.getAttribute('data-bc-label')) text = li.getAttribute('data-bc-label');
                         else if (existing && (existing.textContent || '').trim().length > 0) text = (existing.textContent || '').trim();
                         else text = labelFromIcon(li);
@@ -936,12 +938,13 @@ class MainActivity : AppCompatActivity() {
                         'bc-btn-dns-li',
                         'bc-btn-https-li',
                         'bc-btn-any-li',
-                        'bc-btn-tcp-li'
+                        'bc-btn-tcp-li',
+                        'bc-btn-replace-li'
                     ];
                     var allPresent = true;
                     for (var e = 0; e < existing.length; e++) {
                         var el = document.getElementById(existing[e]);
-                        if (!el || el.getAttribute('data-bc-extra') !== 'v3' || el.parentNode !== targetNav) {
+                        if (!el || el.getAttribute('data-bc-extra') !== 'v5' || el.parentNode !== targetNav) {
                             allPresent = false;
                             break;
                         }
@@ -969,14 +972,22 @@ class MainActivity : AppCompatActivity() {
                         { id: 'bc-btn-dns-li',   icon: 'fa-server',       text: 'DNS',   cmd: 'dns.spoof',   title: 'dns.spoof on/off' },
                         { id: 'bc-btn-https-li', icon: 'fa-lock',         text: 'HTTPS', cmd: 'https.proxy', title: 'https.proxy on/off' },
                         { id: 'bc-btn-any-li',   icon: 'fa-random',       text: 'Any',   cmd: 'any.proxy',   title: 'any.proxy on/off' },
-                        { id: 'bc-btn-tcp-li',   icon: 'fa-plug',         text: 'TCP',   cmd: 'tcp.proxy',   title: 'tcp.proxy on/off' }
+                        { id: 'bc-btn-tcp-li',   icon: 'fa-plug',         text: 'TCP',   cmd: 'tcp.proxy',   title: 'tcp.proxy on/off' },
+                        {
+                            id: 'bc-btn-replace-li',
+                            icon: 'fa-magic',
+                            text: 'Replace',
+                            title: 'MITM + HTTP proxy + replace.js (toggle)',
+                            onCmd:  'arp.spoof on; set http.proxy.script /data/local/tmp/replace.js; set http.proxy.sslstrip true; http.proxy on',
+                            offCmd: 'http.proxy off; arp.spoof off'
+                        }
                     ];
 
                     for (var b = 0; b < btns.length; b++) {
                         var def = btns[b];
                         var li = sampleLi.cloneNode(true);
                         li.id = def.id;
-                        li.setAttribute('data-bc-extra', 'v3');
+                        li.setAttribute('data-bc-extra', 'v5');
                         li.setAttribute('data-bc-label', def.text);
                         li.style.cursor = 'pointer';
                         removeBadges(li);
@@ -996,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
                         replaceLabel(a, def.text);
 
                         a.onclick = null;
-                        (function(anchor, cmd){
+                        (function(anchor, d){
                             anchor.addEventListener('click', function(e) {
                                 e.preventDefault();
                                 e.stopPropagation();
@@ -1008,9 +1019,15 @@ class MainActivity : AppCompatActivity() {
                                 } else {
                                     if (anchor.classList) anchor.classList.remove('bc-extra-on');
                                 }
-                                sendCommand(cmd + ' ' + next);
+                                var toSend;
+                                if (d.onCmd && d.offCmd) {
+                                    toSend = (next === 'on') ? d.onCmd : d.offCmd;
+                                } else {
+                                    toSend = d.cmd + ' ' + next;
+                                }
+                                sendCommand(toSend);
                             });
-                        })(a, def.cmd);
+                        })(a, def);
 
                         targetNav.insertBefore(li, advancedLi);
                     }
@@ -1250,6 +1267,17 @@ class MainActivity : AppCompatActivity() {
         assets.open(assetName).use { inp -> cacheBin.outputStream().use { out -> inp.copyTo(out) } }
         cacheBin.setExecutable(true, false)
 
+        // Copia replace.js dos assets (se existir)
+        val replaceScript = File(cacheDir, "replace.js")
+        try {
+            assets.open("replace.js").use { inp ->
+                replaceScript.outputStream().use { out -> inp.copyTo(out) }
+            }
+            Log.i(TAG, "replace.js copiado dos assets")
+        } catch (e: Throwable) {
+            Log.w(TAG, "replace.js nao encontrado nos assets: ${e.message}")
+        }
+
         val cacheUi = File(cacheDir, "ui")
         cacheUi.deleteRecursively()
         copyAssetDir("ui", cacheUi)
@@ -1286,6 +1314,8 @@ class MainActivity : AppCompatActivity() {
                 "chmod 700 /data/local/tmp/bettercap && " +
                 "cp -r ${cacheUi.absolutePath} /data/local/tmp/ui && " +
                 "chmod -R 755 /data/local/tmp/ui && " +
+                "cp ${replaceScript.absolutePath} /data/local/tmp/replace.js 2>/dev/null || true; " +
+                "chmod 644 /data/local/tmp/replace.js 2>/dev/null || true; " +
                 "cp ${caplet.absolutePath} /data/local/tmp/bettercap-ui.cap && " +
                 "cd /data/local/tmp && " +
                 "export HOME=/data/local/tmp/home && " +
