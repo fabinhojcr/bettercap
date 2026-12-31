@@ -34,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import fi.iki.elonen.NanoHTTPD
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -466,68 +467,163 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
-        val layout = LinearLayout(this).apply {
+        val scrollContainer = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#202124"))
+        }
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#151515"))
-            setPadding(dp(16), dp(12), dp(16), dp(8))
+            setPadding(dp(18), dp(16), dp(18), dp(12))
         }
+        scrollContainer.addView(root)
 
-        val lbl1 = TextView(this).apply {
-            text = "Texto original do site:"
+        val titleView = TextView(this).apply {
+            text = "Filtro Personalizado"
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        root.addView(titleView)
+
+        val subtitleView = TextView(this).apply {
+            text = "Digite um filtro de substituicao personalizado, incluindo uma string simples ou expressoes regulares."
             setTextColor(Color.parseColor("#CCCCCC"))
             textSize = 13f
+            setPadding(0, dp(8), 0, dp(16))
         }
-        val etOrig = EditText(this).apply {
-            hint = "Ex: Google"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#888888"))
-            setBackgroundColor(Color.parseColor("#1E1E1E"))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setText(prefs.getString("custom_orig", "") ?: "")
-        }
+        root.addView(subtitleView)
 
-        val lbl2 = TextView(this).apply {
-            text = "Texto personalizado (substituto):"
-            setTextColor(Color.parseColor("#CCCCCC"))
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val lblDe = TextView(this).apply {
+            text = "DE"
+            setTextColor(Color.parseColor("#4DB8FF"))
             textSize = 13f
-            setPadding(0, dp(12), 0, 0)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val etRepl = EditText(this).apply {
-            hint = "Ex: Bettercap"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#888888"))
-            setBackgroundColor(Color.parseColor("#1E1E1E"))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setText(prefs.getString("custom_repl", "") ?: "")
+        val lblPara = TextView(this).apply {
+            text = "PARA"
+            setTextColor(Color.parseColor("#4DB8FF"))
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        headerRow.addView(lblDe)
+        headerRow.addView(lblPara)
+        root.addView(headerRow)
+
+        val rows = 7
+        val deFields = ArrayList<EditText>(rows)
+        val paraFields = ArrayList<EditText>(rows)
+
+        var savedPairs: JSONArray? = null
+        try {
+            val s = prefs.getString("custom_pairs", "") ?: ""
+            if (s.isNotEmpty()) savedPairs = JSONArray(s)
+        } catch (_: Throwable) {}
+
+        for (i in 0 until rows) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, 0)
+            }
+
+            val leftCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(0, 0, dp(8), 0)
+            }
+            val etDe = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#777777"))
+                textSize = 14f
+                setSingleLine(true)
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val lineDe = View(this).apply {
+                setBackgroundColor(Color.parseColor("#BBBBBB"))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            }
+            leftCol.addView(etDe)
+            leftCol.addView(lineDe)
+
+            val rightCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(dp(8), 0, 0, 0)
+            }
+            val etPara = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#777777"))
+                textSize = 14f
+                setSingleLine(true)
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            val linePara = View(this).apply {
+                setBackgroundColor(Color.parseColor("#BBBBBB"))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            }
+            rightCol.addView(etPara)
+            rightCol.addView(linePara)
+
+            if (savedPairs != null && i < savedPairs.length()) {
+                try {
+                    val pair = savedPairs.getJSONArray(i)
+                    etDe.setText(pair.optString(0, ""))
+                    etPara.setText(pair.optString(1, ""))
+                } catch (_: Throwable) {}
+            }
+
+            deFields.add(etDe)
+            paraFields.add(etPara)
+
+            row.addView(leftCol)
+            row.addView(rightCol)
+            root.addView(row)
         }
 
-        layout.addView(lbl1)
-        layout.addView(etOrig)
-        layout.addView(lbl2)
-        layout.addView(etRepl)
+        val builder = AlertDialog.Builder(this)
+            .setView(scrollContainer)
+            .setNegativeButton("CANCELAR", null)
+            .setPositiveButton("OK", null)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Filtro Personalizado")
-            .setView(layout)
-            .setPositiveButton("Ativar", null)
-            .setNegativeButton("Cancelar", null)
-            .create()
+        val dialog = builder.create()
 
         dialog.setOnShowListener {
-            val positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-            positive?.setOnClickListener {
-                val orig = etOrig.text.toString()
-                val repl = etRepl.text.toString()
-                if (orig.isEmpty()) {
-                    Toast.makeText(this, "Informe o texto original", Toast.LENGTH_SHORT).show()
+            val okBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            okBtn?.setOnClickListener {
+                val pairs = JSONArray()
+                var validCount = 0
+                for (i in 0 until rows) {
+                    val de = deFields[i].text.toString()
+                    val para = paraFields[i].text.toString()
+                    if (de.isNotEmpty()) {
+                        validCount++
+                        val pair = JSONArray()
+                        pair.put(de)
+                        pair.put(para)
+                        pairs.put(pair)
+                    }
+                }
+                if (validCount == 0) {
+                    Toast.makeText(this, "Preencha ao menos uma linha DE/PARA", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                prefs.edit().putString("custom_orig", orig).putString("custom_repl", repl).apply()
+                prefs.edit().putString("custom_pairs", pairs.toString()).apply()
                 Thread {
                     try {
                         activateReplaceMode("custom")
                         runOnUiThread {
-                            Toast.makeText(this, "Filtro personalizado ativado", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Filtro personalizado ativado ($validCount regras)", Toast.LENGTH_SHORT).show()
                             dialog.dismiss()
                         }
                     } catch (t: Throwable) {
@@ -758,29 +854,59 @@ class MainActivity : AppCompatActivity() {
         return "<script>\n" + sanitizeInlineScript(js) + "\n</script>"
     }
 
-    private fun buildCustomFilterInjectHtml(orig: String, repl: String): String {
-        val origLit = JSONObject.quote(orig)
-        val replLit = JSONObject.quote(repl)
+    private fun buildCustomFilterInjectHtml(pairsJson: String): String {
+        val pairsLit = JSONObject.quote(pairsJson)
         val js = """
             (function(){
-              var ORIG = $origLit;
-              var REPL = $replLit;
+              var PAIRS = [];
+              try { PAIRS = JSON.parse($pairsLit); } catch(e) { PAIRS = []; }
+              var RES = [];
+              for (var i = 0; i < PAIRS.length; i++) {
+                var orig = PAIRS[i][0];
+                var repl = PAIRS[i][1];
+                if (!orig) continue;
+                var re = null;
+                try {
+                  re = new RegExp(orig, 'g');
+                } catch(e2) {
+                  re = null;
+                }
+                RES.push({ orig: orig, repl: repl, re: re });
+              }
+              function applyRules(str){
+                if (!str) return str;
+                var out = str;
+                for (var i = 0; i < RES.length; i++) {
+                  var r = RES[i];
+                  try {
+                    if (r.re) {
+                      out = out.replace(r.re, r.repl);
+                    } else {
+                      out = out.split(r.orig).join(r.repl);
+                    }
+                  } catch(e) {}
+                }
+                return out;
+              }
               function walk(n){
                 if (!n) return;
                 if (n.nodeType === 3) {
-                  if (n.nodeValue && n.nodeValue.indexOf(ORIG) !== -1) {
-                    n.nodeValue = n.nodeValue.split(ORIG).join(REPL);
+                  var v = n.nodeValue;
+                  if (v) {
+                    var nv = applyRules(v);
+                    if (nv !== v) n.nodeValue = nv;
                   }
                 } else if (n.nodeType === 1) {
                   var t = n.nodeName;
                   if (t === 'SCRIPT' || t === 'STYLE' || t === 'NOSCRIPT' || t === 'TEXTAREA') return;
-                  for (var i = 0; i < n.childNodes.length; i++) walk(n.childNodes[i]);
+                  for (var j = 0; j < n.childNodes.length; j++) walk(n.childNodes[j]);
                 }
               }
               function run(){
                 walk(document.body || document.documentElement);
-                if (document.title && document.title.indexOf(ORIG) !== -1) {
-                  document.title = document.title.split(ORIG).join(REPL);
+                if (document.title) {
+                  var nt = applyRules(document.title);
+                  if (nt !== document.title) document.title = nt;
                 }
               }
               if (document.readyState === 'loading') {
@@ -825,10 +951,9 @@ class MainActivity : AppCompatActivity() {
                     "<script>\n" + sanitizeInlineScript(code) + "\n</script>"
                 }
                 "custom" -> {
-                    val orig = prefs.getString("custom_orig", "") ?: ""
-                    val repl = prefs.getString("custom_repl", "") ?: ""
-                    if (orig.isEmpty()) throw RuntimeException("Texto original vazio")
-                    buildCustomFilterInjectHtml(orig, repl)
+                    val pairs = prefs.getString("custom_pairs", "") ?: ""
+                    if (pairs.isEmpty() || pairs == "[]") throw RuntimeException("Filtro personalizado vazio")
+                    buildCustomFilterInjectHtml(pairs)
                 }
                 else -> throw RuntimeException("Modo invalido")
             }
