@@ -2,13 +2,11 @@ package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.content.ContentResolver
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
-import android.net.NetworkInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +41,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.Socket
 import java.net.URL
 import java.util.Collections
@@ -1917,7 +1916,7 @@ class MainActivity : AppCompatActivity() {
             val total = file.length()
 
             if (total <= 0) {
-                val empty = newFixedLengthResponse(Response.Status.OK, mime, ByteArrayInputStream(ByteArray(0)))
+                val empty = newFixedLengthResponse(Response.Status.OK, mime, ByteArrayInputStream(ByteArray(0)), 0L)
                 empty.addHeader("Access-Control-Allow-Origin", "*")
                 empty.addHeader("Accept-Ranges", "bytes")
                 return empty
