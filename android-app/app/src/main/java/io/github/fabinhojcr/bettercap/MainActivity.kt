@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity() {
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         isClickable = true
-                        setFocusable = true
+                        isFocusable = true
                         setPadding(dp(10), dp(12), dp(10), dp(12))
                     }
                     try {
