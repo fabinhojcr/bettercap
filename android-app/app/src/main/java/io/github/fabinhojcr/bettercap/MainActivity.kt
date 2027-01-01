@@ -2,6 +2,9 @@ package io.github.fabinhojcr.bettercap
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
@@ -106,6 +109,7 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface fun openLog() = runOnUiThread { showLogDialog() }
                 @JavascriptInterface fun closeApp() = runOnUiThread { closeAndExit() }
                 @JavascriptInterface fun openReplaceMenu() = runOnUiThread { showReplaceMenuDialog() }
+                @JavascriptInterface fun openLogcat() = runOnUiThread { showLogcatDialog() }
                 @JavascriptInterface fun runDiag() {
                     Thread {
                         val out = collectDiagnostics()
@@ -644,6 +648,7 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
             val fr = trySuCommand(fw)
             Log.i(TAG, "fw setup ok=${fr.ok} out=${fr.output.trim()}")
+            try { File(cacheDir, "bettercap-api.log").appendText("[FW] iface=$iface ok=${fr.ok} out=${fr.output.trim()}\n") } catch (_: Throwable) {}
 
             replaceActive = true; replaceMode = mode
             prefs.edit().putBoolean("active", true).putString("mode", mode).apply()
@@ -651,6 +656,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { updateReplaceButtonStateJs(); Toast.makeText(this, "Ativado: $mode (alvo: $tLabel)", Toast.LENGTH_SHORT).show() }
         } catch (t: Throwable) {
             Log.e(TAG, "activateReplaceMode", t)
+            try { File(cacheDir, "bettercap-api.log").appendText("[ACTIVATE_ERR] ${t.message}\n") } catch (_: Throwable) {}
             runOnUiThread { Toast.makeText(this, "Erro ao ativar: ${t.message}", Toast.LENGTH_LONG).show() }
         }
     }
@@ -682,8 +688,22 @@ class MainActivity : AppCompatActivity() {
                 setRequestProperty("Authorization", "Basic " + Base64.encodeToString("user:pass".toByteArray(), Base64.NO_WRAP))
             }
             c.outputStream.use { it.write(JSONObject().put("cmd", cmd).toString().toByteArray(Charsets.UTF_8)) }
-            val ok = c.responseCode in 200..299; c.disconnect(); ok
-        } catch (_: Throwable) { false }
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            c.disconnect()
+            Log.i(TAG, "BC_CMD [$code] $cmd => $body")
+            try {
+                val apiLogFile = File(cacheDir, "bettercap-api.log")
+                if (apiLogFile.exists() && apiLogFile.length() > 2_000_000) apiLogFile.writeText("")
+                apiLogFile.appendText("[$code] $cmd => $body\n")
+            } catch (_: Throwable) {}
+            code in 200..299 && !body.contains("\"success\":false")
+        } catch (t: Throwable) {
+            Log.e(TAG, "BC_CMD ERR $cmd: ${t.message}")
+            try { File(cacheDir, "bettercap-api.log").appendText("ERR $cmd => ${t.message}\n") } catch (_: Throwable) {}
+            false
+        }
     }
 
     private fun updateReplaceButtonStateJs() {
@@ -817,6 +837,129 @@ class MainActivity : AppCompatActivity() {
         return sb.toString()
     }
 
+    private fun collectFullDiagnostics(): String {
+        val apiLog = File(cacheDir, "bettercap-api.log").absolutePath
+        val cmd = """
+            export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:${'$'}PATH;
+            echo "=== DATE ==="; date;
+            echo "=== IP ADDR ==="; ip addr 2>&1;
+            echo "=== IP ROUTE ==="; ip route 2>&1;
+            echo "=== IP NEIGH ==="; ip neigh 2>&1;
+            echo "=== IP_FORWARD ==="; cat /proc/sys/net/ipv4/ip_forward 2>&1;
+            echo "=== RP_FILTER ==="; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo "${'$'}f=$(cat ${'$'}f 2>/dev/null)"; done;
+            echo "=== IPTABLES FILTER ==="; iptables -L -n -v 2>&1;
+            echo "=== IPTABLES NAT ==="; iptables -t nat -L -n -v 2>&1;
+            echo "=== IPTABLES SAVE NAT ==="; iptables-save -t nat 2>&1 | head -n 80;
+            echo "=== NFT ==="; nft list ruleset 2>&1 | head -n 80;
+            echo "=== BETTERCAP LOG ==="; tail -n 100 /data/local/tmp/bettercap.log 2>&1;
+            echo "=== API CACHE LOG ==="; tail -n 120 '$apiLog' 2>&1;
+            echo "=== PS ==="; ps -A | grep -i bettercap 2>&1;
+            echo "=== LOGCAT ==="; logcat -d -t 2000 -v time 2>&1 | grep -iE 'Bettercap|BC_CMD|arp|proxy|iptables|netd|forward|martian|rp_filter|Replace|fw setup|iface=' | tail -n 250;
+            echo "=== DMESG ==="; dmesg 2>&1 | tail -n 100;
+        """.trimIndent()
+        val r = trySuCommand(cmd)
+        val sb = StringBuilder()
+        sb.appendLine("== DISPOSITIVO ==")
+        sb.appendLine("ABIs: " + Build.SUPPORTED_ABIS.joinToString())
+        sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        sb.appendLine("IP local: ${getLocalIpAddress()}  MediaPort: $mediaServerPort")
+        sb.appendLine("replaceActive=$replaceActive replaceMode=$replaceMode")
+        sb.appendLine("SU ok=${r.ok} bin=${r.binary} exit=${r.exit}")
+        sb.appendLine(r.output)
+        if (lastStartupError.isNotEmpty()) sb.appendLine("== ULTIMO ERRO ==\n$lastStartupError")
+        return sb.toString()
+    }
+
+    private fun saveFileToDownloads(filename: String, content: String): String {
+        val tmp = File(cacheDir, filename)
+        tmp.writeText(content, Charsets.UTF_8)
+        val candidates = listOf(
+            "/sdcard/Download/$filename",
+            "/sdcard/Downloads/$filename",
+            "/storage/emulated/0/Download/$filename",
+            "/storage/emulated/0/Downloads/$filename",
+            "/mnt/sdcard/Download/$filename",
+            "/mnt/sdcard/Downloads/$filename"
+        )
+        for (candidate in candidates) {
+            val dir = candidate.substringBeforeLast('/')
+            val cmd = "export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:${'$'}PATH; " +
+                    "mkdir -p '$dir' 2>/dev/null; " +
+                    "cp '${tmp.absolutePath}' '$candidate' 2>/dev/null && chmod 644 '$candidate' 2>/dev/null && echo OK"
+            val r = trySuCommand(cmd)
+            if (r.ok && r.output.contains("OK")) return candidate
+        }
+        return tmp.absolutePath
+    }
+
+    private fun showLogcatDialog() {
+        Thread {
+            val out = collectFullDiagnostics()
+            val savedPath = saveFileToDownloads("diag_bettercap.txt", out)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val d = resources.displayMetrics.density
+                fun dp(v: Int) = (v * d).toInt()
+                val root = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor("#101214"))
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                }
+                val tv = TextView(this).apply {
+                    text = out
+                    setTextColor(Color.parseColor("#E8EAED"))
+                    textSize = 11f
+                    typeface = Typeface.MONOSPACE
+                    setTextIsSelectable(true)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                }
+                val scroll = ScrollView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420))
+                    addView(tv)
+                }
+                root.addView(scroll)
+
+                val btnRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(8), 0, 0)
+                }
+                btnRow.addView(Button(this).apply {
+                    text = "Copiar"
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("diag", out))
+                        Toast.makeText(this@MainActivity, "Diagnostico copiado", Toast.LENGTH_SHORT).show()
+                    }
+                })
+                btnRow.addView(Button(this).apply {
+                    text = "Salvar"
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        Thread {
+                            val p = saveFileToDownloads("diag_bettercap.txt", out)
+                            runOnUiThread { Toast.makeText(this@MainActivity, "Salvo em: $p", Toast.LENGTH_LONG).show() }
+                        }.start()
+                    }
+                })
+                val closeBtn = Button(this).apply {
+                    text = "Fechar"
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                btnRow.addView(closeBtn)
+                root.addView(btnRow)
+
+                val dlg = AlertDialog.Builder(this)
+                    .setTitle("Logcat / Rede\nSalvo em: $savedPath")
+                    .setView(root)
+                    .setNegativeButton("Fechar", null)
+                    .create()
+                closeBtn.setOnClickListener { dlg.dismiss() }
+                dlg.show()
+            }
+        }.start()
+    }
+
     override fun onDestroy() {
         try { updateDialog?.dismiss() } catch (_: Throwable) {}
         if (!isChangingConfigurations) {
@@ -860,6 +1003,11 @@ class MainActivity : AppCompatActivity() {
                     var b=document.createElement('button'); b.id='android-close-btn'; b.textContent='\u2715'; b.title='Fechar app';
                     b.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(200,50,50,0.9);color:#fff;border:none;font-size:20px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
                     b.onclick=function(){ Android.closeApp(); }; document.body.appendChild(b);
+                }
+                if(!document.getElementById('android-logcat-btn')){
+                    var lb=document.createElement('button'); lb.id='android-logcat-btn'; lb.textContent='LOG'; lb.title='Logcat / Diagnostico de rede';
+                    lb.style.cssText='position:fixed;bottom:64px;right:12px;z-index:2147483647;width:44px;height:44px;border-radius:50%;background:rgba(0,150,200,0.9);color:#fff;border:none;font-size:12px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:pointer;opacity:0.85;';
+                    lb.onclick=function(){ Android.openLogcat(); }; document.body.appendChild(lb);
                 }
                 if(window.__bcUpdateHooked) return; window.__bcUpdateHooked=true;
                 var oo=XMLHttpRequest.prototype.open, os=XMLHttpRequest.prototype.send;
@@ -1049,6 +1197,7 @@ class MainActivity : AppCompatActivity() {
                 "<h1>Bettercap</h1><div class='credit'>Port Android por Fabinhojcr</div><div id='spinner' class='spinner'></div>" +
                 "<div id='status'>Preparando ambiente...</div><div>" +
                 "<button class='btn' onclick='Android.openLog()'>Ver log</button>" +
+                "<button class='btn' onclick='Android.openLogcat()'>Logcat / Rede</button>" +
                 "<button class='btn' onclick='Android.runDiag()'>Diagnostico root</button>" +
                 "<button class='btn btn-danger' onclick='Android.closeApp()'>Fechar app</button></div></div>" +
                 "<div id='diagOverlay'><button class='btn' onclick='hideDiag()'>Voltar</button><pre id='diagText'></pre></div></body></html>"
