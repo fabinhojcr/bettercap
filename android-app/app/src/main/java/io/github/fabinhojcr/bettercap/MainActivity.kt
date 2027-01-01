@@ -73,6 +73,10 @@ class MainActivity : AppCompatActivity() {
     private var replaceMode = ""
     private var scriptDialogEditText: EditText? = null
 
+    // Logcat contínuo
+    @Volatile private var logcatActive = false
+    private var logcatDialog: AlertDialog? = null
+
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) Thread { handlePickedFile(uri, "repl_image", "image") }.start()
     }
@@ -110,6 +114,11 @@ class MainActivity : AppCompatActivity() {
                 @JavascriptInterface fun closeApp() = runOnUiThread { closeAndExit() }
                 @JavascriptInterface fun openReplaceMenu() = runOnUiThread { showReplaceMenuDialog() }
                 @JavascriptInterface fun openLogcat() = runOnUiThread { showLogcatDialog() }
+                @JavascriptInterface fun startLogcat() = runOnUiThread { startContinuousLogcat() }
+                @JavascriptInterface fun stopLogcat() = runOnUiThread { stopContinuousLogcat(saveDump = true) }
+                @JavascriptInterface fun logcatStatus() = runOnUiThread {
+                    Toast.makeText(this@MainActivity, if (logcatActive) "Logcat contínuo ATIVO" else "Logcat contínuo PARADO", Toast.LENGTH_SHORT).show()
+                }
                 @JavascriptInterface fun runDiag() {
                     Thread {
                         val out = collectDiagnostics()
@@ -193,6 +202,65 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { webView.loadUrl("http://127.0.0.1:$UI_PORT/") }
         }.start()
     }
+
+    // ===================== LOGCAT CONTÍNUO =====================
+
+    private fun startContinuousLogcat() {
+        if (logcatActive) {
+            Toast.makeText(this, "Logcat contínuo já está ativo", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Thread {
+            val cmd = """
+                export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:${'$'}PATH;
+                pkill -f 'logcat.*logcat_cont' 2>/dev/null || true;
+                rm -f /data/local/tmp/logcat_cont.log 2>/dev/null || true;
+                ( logcat -v time -s Bettercap:V BC_CMD:V AndroidRuntime:E arp:V proxy:V iptables:V netd:V > /data/local/tmp/logcat_cont.log 2>&1 < /dev/null & );
+                sleep 1;
+                ps -A | grep -i logcat | grep -v grep | head -n 5;
+                echo LOGCAT_STARTED
+            """.trimIndent()
+            val r = trySuCommand(cmd)
+            if (r.ok && r.output.contains("LOGCAT_STARTED")) {
+                logcatActive = true
+                runOnUiThread {
+                    Toast.makeText(this, "Logcat contínuo INICIADO", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                runOnUiThread {
+                    Toast.makeText(this, "Falha ao iniciar logcat: ${r.output.trim()}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun stopContinuousLogcat(saveDump: Boolean) {
+        if (!logcatActive && !saveDump) return
+        Thread {
+            val cmd = """
+                export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:${'$'}PATH;
+                pkill -f 'logcat.*logcat_cont' 2>/dev/null || true;
+                sleep 1;
+                ls -la /data/local/tmp/logcat_cont.log 2>&1;
+                echo LOGCAT_STOPPED
+            """.trimIndent()
+            val r = trySuCommand(cmd)
+            logcatActive = false
+            if (saveDump) {
+                val out = collectFullDiagnostics()
+                val saved = saveFileToDownloads("diag_bettercap.txt", out)
+                runOnUiThread {
+                    Toast.makeText(this, "Logcat parado. Dump salvo em: $saved", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                runOnUiThread {
+                    Toast.makeText(this, "Logcat contínuo PARADO", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    // ===================== FIM LOGCAT CONTÍNUO =====================
 
     private fun startReplacementServerIfNeeded(): Boolean {
         if (mediaServer != null && mediaServerPort > 0) return true
@@ -854,7 +922,8 @@ class MainActivity : AppCompatActivity() {
             echo "=== BETTERCAP LOG ==="; tail -n 100 /data/local/tmp/bettercap.log 2>&1;
             echo "=== API CACHE LOG ==="; tail -n 120 '$apiLog' 2>&1;
             echo "=== PS ==="; ps -A | grep -i bettercap 2>&1;
-            echo "=== LOGCAT ==="; logcat -d -t 2000 -v time 2>&1 | grep -iE 'Bettercap|BC_CMD|arp|proxy|iptables|netd|forward|martian|rp_filter|Replace|fw setup|iface=' | tail -n 250;
+            echo "=== LOGCAT CONT LOG ==="; tail -n 300 /data/local/tmp/logcat_cont.log 2>&1;
+            echo "=== LOGCAT SNAPSHOT ==="; logcat -d -t 1000 -v time 2>&1 | grep -iE 'Bettercap|BC_CMD|arp|proxy|iptables|netd|forward|martian|rp_filter|Replace|fw setup|iface=' | tail -n 200;
             echo "=== DMESG ==="; dmesg 2>&1 | tail -n 100;
         """.trimIndent()
         val r = trySuCommand(cmd)
@@ -864,6 +933,7 @@ class MainActivity : AppCompatActivity() {
         sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("IP local: ${getLocalIpAddress()}  MediaPort: $mediaServerPort")
         sb.appendLine("replaceActive=$replaceActive replaceMode=$replaceMode")
+        sb.appendLine("logcatActive=$logcatActive")
         sb.appendLine("SU ok=${r.ok} bin=${r.binary} exit=${r.exit}")
         sb.appendLine(r.output)
         if (lastStartupError.isNotEmpty()) sb.appendLine("== ULTIMO ERRO ==\n$lastStartupError")
@@ -905,6 +975,14 @@ class MainActivity : AppCompatActivity() {
                     setBackgroundColor(Color.parseColor("#101214"))
                     setPadding(dp(10), dp(10), dp(10), dp(10))
                 }
+                val status = TextView(this).apply {
+                    text = if (logcatActive) "Logcat contínuo: ATIVO" else "Logcat contínuo: PARADO"
+                    setTextColor(if (logcatActive) Color.parseColor("#00D492") else Color.parseColor("#FFAA00"))
+                    textSize = 13f
+                    setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                    setPadding(dp(4), 0, dp(4), dp(8))
+                }
+                root.addView(status)
                 val tv = TextView(this).apply {
                     text = out
                     setTextColor(Color.parseColor("#E8EAED"))
@@ -914,16 +992,23 @@ class MainActivity : AppCompatActivity() {
                     setPadding(dp(8), dp(8), dp(8), dp(8))
                 }
                 val scroll = ScrollView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
                     addView(tv)
                 }
                 root.addView(scroll)
 
-                val btnRow = LinearLayout(this).apply {
+                val row1 = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, dp(8), 0, 0)
                 }
-                btnRow.addView(Button(this).apply {
+                row1.addView(Button(this).apply {
+                    text = if (logcatActive) "Parar Logcat" else "Iniciar Logcat"
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        if (logcatActive) stopContinuousLogcat(saveDump = true) else startContinuousLogcat()
+                    }
+                })
+                row1.addView(Button(this).apply {
                     text = "Copiar"
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
@@ -932,7 +1017,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Diagnostico copiado", Toast.LENGTH_SHORT).show()
                     }
                 })
-                btnRow.addView(Button(this).apply {
+                row1.addView(Button(this).apply {
                     text = "Salvar"
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
@@ -942,12 +1027,10 @@ class MainActivity : AppCompatActivity() {
                         }.start()
                     }
                 })
-                val closeBtn = Button(this).apply {
-                    text = "Fechar"
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                btnRow.addView(closeBtn)
-                root.addView(btnRow)
+                root.addView(row1)
+
+                val closeBtn = Button(this).apply { text = "Fechar" }
+                root.addView(closeBtn)
 
                 val dlg = AlertDialog.Builder(this)
                     .setTitle("Logcat / Rede\nSalvo em: $savedPath")
@@ -955,6 +1038,8 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("Fechar", null)
                     .create()
                 closeBtn.setOnClickListener { dlg.dismiss() }
+                logcatDialog = dlg
+                dlg.setOnDismissListener { logcatDialog = null }
                 dlg.show()
             }
         }.start()
@@ -962,8 +1047,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         try { updateDialog?.dismiss() } catch (_: Throwable) {}
+        try { logcatDialog?.dismiss() } catch (_: Throwable) {}
         if (!isChangingConfigurations) {
             stopBettercap()
+            if (logcatActive) {
+                trySuCommand("export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:\$PATH; pkill -f 'logcat.*logcat_cont' 2>/dev/null || true")
+                logcatActive = false
+            }
             try { previewServer?.stop() } catch (_: Throwable) {}
             try { mockApiServer?.stop() } catch (_: Throwable) {}
             try { mediaServer?.stop() } catch (_: Throwable) {}
@@ -977,6 +1067,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeAndExit() {
+        if (logcatActive) {
+            trySuCommand("export PATH=/system/bin:/system/xbin:/vendor/bin:/sbin:/usr/sbin:/usr/bin:\$PATH; pkill -f 'logcat.*logcat_cont' 2>/dev/null || true")
+            logcatActive = false
+        }
         stopBettercap()
         try { previewServer?.stop() } catch (_: Throwable) {}
         try { mockApiServer?.stop() } catch (_: Throwable) {}
@@ -1198,6 +1292,8 @@ class MainActivity : AppCompatActivity() {
                 "<div id='status'>Preparando ambiente...</div><div>" +
                 "<button class='btn' onclick='Android.openLog()'>Ver log</button>" +
                 "<button class='btn' onclick='Android.openLogcat()'>Logcat / Rede</button>" +
+                "<button class='btn' onclick='Android.startLogcat()'>Iniciar Logcat</button>" +
+                "<button class='btn btn-danger' onclick='Android.stopLogcat()'>Parar Logcat</button>" +
                 "<button class='btn' onclick='Android.runDiag()'>Diagnostico root</button>" +
                 "<button class='btn btn-danger' onclick='Android.closeApp()'>Fechar app</button></div></div>" +
                 "<div id='diagOverlay'><button class='btn' onclick='hideDiag()'>Voltar</button><pre id='diagText'></pre></div></body></html>"
